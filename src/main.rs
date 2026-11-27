@@ -1,10 +1,11 @@
 mod agent;
-mod auth;
 mod config;
 mod db;
 mod models;
 mod routes;
 mod state;
+
+pub use crate::routes::auth;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

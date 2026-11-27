@@ -6,7 +6,7 @@ use axum::Form;
 use serde::Deserialize;
 use tera::Context;
 
-use crate::auth::{
+use super::{
     clear_session_cookie_header, hash_django_password, redirect_with_session, render_page,
     verify_django_password, SessionContext, SessionPayload,
 };

@@ -1,143 +1,19 @@
 use axum::async_trait;
 use axum::extract::FromRequestParts;
-use axum::http::header::{COOKIE, SET_COOKIE};
+use axum::http::header::SET_COOKIE;
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
-use base64::Engine;
-use hmac::{Hmac, Mac};
-use pbkdf2::pbkdf2_hmac;
-use rand::distributions::Alphanumeric;
-use rand::Rng;
-use serde::{Deserialize, Serialize};
-use sha2::Sha256;
 use tera::Context;
 
 use crate::models::{
     normalize_uuid, Entity, EntityView, FlashMessage, SidebarGroup, SidebarItem, User, UserView,
 };
 use crate::state::AppState;
-
-type HmacSha256 = Hmac<Sha256>;
-
-pub const SESSION_COOKIE_NAME: &str = "teknusa_session";
-const DEFAULT_PBKDF2_ITERATIONS: u32 = 870_000;
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct SessionPayload {
-    pub user_id: Option<i32>,
-    pub current_entity_id: String,
-    #[serde(default)]
-    pub flashes: Vec<FlashMessage>,
-}
-
-impl Default for SessionPayload {
-    fn default() -> Self {
-        Self {
-            user_id: None,
-            current_entity_id: "all".to_string(),
-            flashes: Vec::new(),
-        }
-    }
-}
-
-pub fn hash_django_password(password: &str) -> String {
-    let salt: String = rand::thread_rng()
-        .sample_iter(&Alphanumeric)
-        .take(22)
-        .map(char::from)
-        .collect();
-    hash_django_password_with_salt(password, &salt, DEFAULT_PBKDF2_ITERATIONS)
-}
-
-pub fn hash_django_password_with_salt(password: &str, salt: &str, iterations: u32) -> String {
-    let mut dk = [0u8; 32];
-    pbkdf2_hmac::<Sha256>(password.as_bytes(), salt.as_bytes(), iterations, &mut dk);
-    let encoded_hash = B64.encode(dk);
-    format!("pbkdf2_sha256${}${}${}", iterations, salt, encoded_hash)
-}
-
-pub fn verify_django_password(password: &str, encoded: &str) -> bool {
-    let parts: Vec<&str> = encoded.split('$').collect();
-    if parts.len() != 4 || parts[0] != "pbkdf2_sha256" {
-        return false;
-    }
-    let iterations: u32 = match parts[1].parse() {
-        Ok(v) if v > 0 => v,
-        _ => return false,
-    };
-    let salt = parts[2];
-    let expected_bytes = match B64.decode(parts[3]) {
-        Ok(b) => b,
-        Err(_) => return false,
-    };
-    let mut dk = vec![0u8; expected_bytes.len()];
-    pbkdf2_hmac::<Sha256>(password.as_bytes(), salt.as_bytes(), iterations, &mut dk);
-    constant_time_eq(&dk, &expected_bytes)
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
-}
-
-fn sign_data(secret: &str, payload_b64: &str) -> String {
-    let mut mac =
-        HmacSha256::new_from_slice(secret.as_bytes()).expect("HMAC accepts any key length");
-    mac.update(payload_b64.as_bytes());
-    B64URL.encode(mac.finalize().into_bytes())
-}
-
-pub fn encode_session_cookie(secret: &str, payload: &SessionPayload) -> String {
-    let json = serde_json::to_vec(payload).unwrap_or_else(|_| b"{}".to_vec());
-    let payload_b64 = B64URL.encode(json);
-    let sig = sign_data(secret, &payload_b64);
-    format!("{}.{}", payload_b64, sig)
-}
-
-pub fn decode_session_cookie(secret: &str, raw: &str) -> Option<SessionPayload> {
-    let (payload_b64, sig_b64) = raw.split_once('.')?;
-    let expected_sig = sign_data(secret, payload_b64);
-    if !constant_time_eq(sig_b64.as_bytes(), expected_sig.as_bytes()) {
-        return None;
-    }
-    let json_bytes = B64URL.decode(payload_b64).ok()?;
-    serde_json::from_slice::<SessionPayload>(&json_bytes).ok()
-}
-
-pub fn build_session_cookie_header(secret: &str, payload: &SessionPayload) -> HeaderValue {
-    let val = encode_session_cookie(secret, payload);
-    let cookie = format!(
-        "{}={}; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600",
-        SESSION_COOKIE_NAME, val
-    );
-    HeaderValue::from_str(&cookie)
-        .unwrap_or_else(|_| HeaderValue::from_static("teknusa_session=; Path=/"))
-}
-
-pub fn clear_session_cookie_header() -> HeaderValue {
-    HeaderValue::from_static("teknusa_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
-}
-
-fn extract_cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    let raw = headers.get(COOKIE)?.to_str().ok()?;
-    for part in raw.split(';') {
-        let trimmed = part.trim();
-        if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim() == name {
-                return Some(v.trim().to_string());
-            }
-        }
-    }
-    None
-}
+use super::session::{
+    build_session_cookie_header, decode_session_cookie, extract_cookie_value, SessionPayload,
+    SESSION_COOKIE_NAME,
+};
 
 #[derive(Clone, Debug)]
 pub struct SessionContext {
@@ -470,44 +346,5 @@ pub fn redirect_with_session(state: &AppState, payload: &SessionPayload, to: &st
         build_session_cookie_header(&state.config.secret_key, payload),
     );
     (headers, Redirect::to(to)).into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_django_pbkdf2_hash_and_verify() {
-        let encoded = hash_django_password("SecretPass123!");
-        assert!(encoded.starts_with("pbkdf2_sha256$870000$"));
-        assert!(verify_django_password("SecretPass123!", &encoded));
-        assert!(!verify_django_password("WrongPass", &encoded));
-    }
-
-    #[test]
-    fn test_django_known_format_verify() {
-        let encoded = hash_django_password_with_salt("admin123", "testSalt1234", 1000);
-        assert!(verify_django_password("admin123", &encoded));
-        assert!(!verify_django_password("admin124", &encoded));
-    }
-
-    #[test]
-    fn test_session_cookie_roundtrip_and_tamper() {
-        let secret = "test-secret-key";
-        let payload = SessionPayload {
-            user_id: Some(42),
-            current_entity_id: "abc123".to_string(),
-            flashes: vec![FlashMessage {
-                level: "success".to_string(),
-                text: "Saved!".to_string(),
-            }],
-        };
-        let encoded = encode_session_cookie(secret, &payload);
-        let decoded = decode_session_cookie(secret, &encoded).expect("should decode");
-        assert_eq!(decoded.user_id, Some(42));
-        assert_eq!(decoded.current_entity_id, "abc123");
-        assert_eq!(decoded.flashes.len(), 1);
-        assert!(decode_session_cookie("wrong-secret", &encoded).is_none());
-    }
 }
 
