@@ -74,7 +74,7 @@
                             </div>
                             <div class="flex-grow-1 overflow-hidden">
                                 <div class="fw-bold text-dark" style="font-size:0.82rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                                    {% if current_entity %}{{ current_entity.name }}{% else %}Semua Perusahaan{% endif %}
+                                    {% if current_entity %}{{ current_entity.name }}{% elif user.is_admin %}Semua Perusahaan{% else %}Belum Ada Perusahaan{% endif %}
                                 </div>
                                 {% if current_entity and current_entity.code %}
                                 <small class="text-muted" style="font-size:0.7rem;">{{ current_entity.code }}</small>
@@ -82,9 +82,11 @@
                             </div>
                         </div>
                     </div>
+                    {% if user.is_admin %}
                     <a class="nav-link py-1" href="/entity/" style="font-size:0.82rem;">
                         <i class="fas fa-building me-2 text-primary"></i><strong>Kelola Perusahaan</strong>
                     </a>
+                    {% endif %}
                 </div>
             </div>
 

@@ -57,13 +57,6 @@ pub struct ChecklistItemView {
 }
 
 #[derive(Deserialize)]
-pub struct BoardCreateForm {
-    pub name: String,
-    #[serde(default)]
-    pub description: String,
-}
-
-#[derive(Deserialize)]
 pub struct CalendarQuery {
     pub month: Option<String>,
     pub board: Option<String>,

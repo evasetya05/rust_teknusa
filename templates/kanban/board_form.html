@@ -7,17 +7,38 @@
   <a href="/kanban/" class="btn btn-outline-secondary btn-sm">← Boards</a>
 </div>
 <div class="row justify-content-center">
-  <div class="col-md-6">
+  <div class="col-md-7">
     <div class="card border-0 shadow-sm">
       <div class="card-body p-4">
         <form method="post">
           <div class="mb-3">
             <label class="form-label fw-bold small">Nama Board *</label>
-            <input type="text" name="name" class="form-control" required>
+            <input type="text" name="name" class="form-control" required autofocus>
           </div>
           <div class="mb-3">
             <label class="form-label fw-bold small">Deskripsi</label>
             <textarea name="description" class="form-control" rows="3"></textarea>
+          </div>
+          <div class="mb-3">
+            <label class="form-label fw-bold small">
+              <i class="fas fa-user-check text-primary me-1"></i>User yang Bisa Akses Board Kanban Ini
+            </label>
+            <div class="border rounded p-2 bg-light" style="max-height: 200px; overflow-y: auto;">
+              {% for u in users_list %}
+              <div class="form-check py-1 border-bottom">
+                <input class="form-check-input" type="checkbox" name="allowed_users" value="{{ u.id }}" id="bu_{{ u.id }}">
+                <label class="form-check-label small d-flex justify-content-between align-items-center" for="bu_{{ u.id }}">
+                  <span><strong>{{ u.name }}</strong> <span class="text-muted">({{ u.username }})</span></span>
+                  {% if u.is_admin %}<span class="badge bg-primary" style="font-size:0.65rem;">Admin</span>{% endif %}
+                </label>
+              </div>
+              {% else %}
+              <div class="text-muted small py-2">Belum ada user.</div>
+              {% endfor %}
+            </div>
+            <div class="form-text small">
+              User yang dicentang akan otomatis diberikan akses ke modul Kanban dan perusahaan board ini.
+            </div>
           </div>
           <p class="small text-muted">Kolom default (To Do, In Progress, Done) akan dibuat otomatis.</p>
           <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> Simpan Board</button>
@@ -27,4 +48,3 @@
   </div>
 </div>
 {% endblock %}
-

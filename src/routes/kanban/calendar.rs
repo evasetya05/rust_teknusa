@@ -230,12 +230,22 @@ async fn render_calendar_view(
     let mut no_date_count = 0i64;
 
     if !scope_ids.is_empty() {
+        let is_admin = session.is_admin();
+        let uid = session.user.as_ref().map(|u| u.id).unwrap_or(0);
+        let user_filter = if is_admin {
+            String::new()
+        } else {
+            format!(
+                " AND (t.created_by_id = {} OR EXISTS (SELECT 1 FROM kanban_task_assignees ka WHERE ka.task_id = t.id AND ka.user_id = {}))",
+                uid, uid
+            )
+        };
         let placeholders = scope_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let nd_sql = format!(
             "SELECT COUNT(*) FROM kanban_task t
              JOIN kanban_column c ON c.id = t.column_id
-             WHERE c.board_id IN ({}) AND t.completed = 0 AND t.start_date IS NULL AND t.due_date IS NULL",
-            placeholders
+             WHERE c.board_id IN ({}) AND t.completed = 0 AND t.start_date IS NULL AND t.due_date IS NULL{}",
+            placeholders, user_filter
         );
         let mut q_nd = crate::db::pg_query(&nd_sql);
         for id in &scope_ids {
@@ -255,8 +265,8 @@ async fn render_calendar_view(
              WHERE c.board_id IN ({})
                AND NOT (t.start_date IS NULL AND t.due_date IS NULL)
                AND (t.start_date <= ? OR t.start_date IS NULL)
-               AND (t.due_date >= ? OR t.due_date IS NULL)",
-            placeholders
+               AND (t.due_date >= ? OR t.due_date IS NULL){}",
+            placeholders, user_filter
         );
         let mut q_t = crate::db::pg_query(&t_sql);
         for id in &scope_ids {

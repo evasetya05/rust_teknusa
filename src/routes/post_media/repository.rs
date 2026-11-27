@@ -5,8 +5,11 @@ use rust_decimal::Decimal;
 use sqlx::Row;
 use tera::Context;
 
+use crate::models::normalize_uuid;
 use crate::state::AppState;
-use super::types::{format_labeled_metrics, ChannelView, LookupRow, PerfView};
+use super::types::{
+    format_labeled_metrics, is_image_filename, ChannelView, LookupRow, PerfView,
+};
 
 pub(crate) async fn fetch_lookup(state: &AppState, table: &str) -> Vec<LookupRow> {
     let sql = format!("SELECT id, name FROM {} ORDER BY name ASC", table);
@@ -23,8 +26,6 @@ pub(crate) async fn fetch_lookup(state: &AppState, table: &str) -> Vec<LookupRow
 }
 
 pub(crate) async fn insert_channel_lookups(state: &AppState, ctx: &mut Context) {
-    ctx.insert("akuns", &fetch_lookup(state, "post_media_akun").await);
-    ctx.insert("markets", &fetch_lookup(state, "post_media_market").await);
     ctx.insert(
         "digital_channels",
         &fetch_lookup(state, "post_media_digitalchannel").await,
@@ -38,26 +39,28 @@ pub(crate) async fn insert_channel_lookups(state: &AppState, ctx: &mut Context) 
 
 pub(crate) async fn fetch_channels(
     state: &AppState,
-    market_filter: &str,
+    entity_filter: Option<&str>,
     channel_filter: &str,
     channel_by_id: bool,
 ) -> Vec<ChannelView> {
     let mut sql = String::from(
-        "SELECT c.id, c.akun_id, ak.name AS akun_name, c.for_market_id, mk.name AS market_name,
+        "SELECT c.id, c.entity_id, e.name AS entity_name, mk.name AS legacy_market_name,
                 c.channel_id, dc.name AS channel_name, c.funnel_stage_id, fs.name AS fs_name,
                 c.kategori_biaya_id, bya.name AS biaya_name, c.amount,
                 c.rencana_tanggal_posting, c.tanggal_posting, c.is_posted,
-                c.jenis_konten, c.judul, c.isi_konten
+                c.jenis_konten, c.judul, c.isi_konten, c.media_file
          FROM post_media_channel c
-         LEFT JOIN post_media_akun ak ON ak.id = c.akun_id
+         LEFT JOIN entity_entity e ON e.id = c.entity_id
          LEFT JOIN post_media_market mk ON mk.id = c.for_market_id
          LEFT JOIN post_media_digitalchannel dc ON dc.id = c.channel_id
          LEFT JOIN post_media_funnelstage fs ON fs.id = c.funnel_stage_id
          LEFT JOIN post_media_biaya bya ON bya.id = c.kategori_biaya_id
          WHERE 1=1",
     );
-    if !market_filter.is_empty() {
-        sql.push_str(" AND mk.name = ?");
+    if let Some(eid) = entity_filter {
+        if !eid.is_empty() {
+            sql.push_str(" AND c.entity_id = ?");
+        }
     }
     if !channel_filter.is_empty() {
         if channel_by_id && channel_filter.parse::<i64>().is_ok() {
@@ -69,8 +72,10 @@ pub(crate) async fn fetch_channels(
     sql.push_str(" ORDER BY c.created_at DESC");
 
     let mut q = crate::db::pg_query(&sql);
-    if !market_filter.is_empty() {
-        q = q.bind(market_filter);
+    if let Some(eid) = entity_filter {
+        if !eid.is_empty() {
+            q = q.bind(normalize_uuid(eid));
+        }
     }
     if !channel_filter.is_empty() {
         q = q.bind(channel_filter);
@@ -85,13 +90,13 @@ pub(crate) async fn fetch_channels(
 
 pub(crate) async fn fetch_one_channel(state: &AppState, pk: i64) -> Option<ChannelView> {
     let row = crate::db::pg_query(
-        "SELECT c.id, c.akun_id, ak.name AS akun_name, c.for_market_id, mk.name AS market_name,
+        "SELECT c.id, c.entity_id, e.name AS entity_name, mk.name AS legacy_market_name,
                 c.channel_id, dc.name AS channel_name, c.funnel_stage_id, fs.name AS fs_name,
                 c.kategori_biaya_id, bya.name AS biaya_name, c.amount,
                 c.rencana_tanggal_posting, c.tanggal_posting, c.is_posted,
-                c.jenis_konten, c.judul, c.isi_konten
+                c.jenis_konten, c.judul, c.isi_konten, c.media_file
          FROM post_media_channel c
-         LEFT JOIN post_media_akun ak ON ak.id = c.akun_id
+         LEFT JOIN entity_entity e ON e.id = c.entity_id
          LEFT JOIN post_media_market mk ON mk.id = c.for_market_id
          LEFT JOIN post_media_digitalchannel dc ON dc.id = c.channel_id
          LEFT JOIN post_media_funnelstage fs ON fs.id = c.funnel_stage_id
@@ -109,12 +114,27 @@ fn row_to_channel_view(r: sqlx::postgres::PgRow) -> ChannelView {
     let amt: Option<Decimal> = r.get("amount");
     let rtp: Option<NaiveDate> = r.get("rencana_tanggal_posting");
     let tp: Option<NaiveDateTime> = r.get("tanggal_posting");
+    let entity_name = r
+        .get::<Option<String>, _>("entity_name")
+        .or_else(|| r.get::<Option<String>, _>("legacy_market_name"))
+        .unwrap_or_else(|| "Umum / Tanpa Perusahaan".to_string());
+    let media_file = r
+        .try_get::<Option<String>, _>("media_file")
+        .unwrap_or(None)
+        .unwrap_or_default();
+    let media_url = if media_file.is_empty() {
+        String::new()
+    } else if media_file.starts_with('/') || media_file.starts_with("http") {
+        media_file.clone()
+    } else {
+        format!("/media/{}", media_file)
+    };
+    let is_image = !media_file.is_empty() && is_image_filename(&media_file);
+
     ChannelView {
         id: r.get("id"),
-        akun_id: r.get("akun_id"),
-        akun_name: r.get::<Option<String>, _>("akun_name").unwrap_or_default(),
-        for_market_id: r.get("for_market_id"),
-        market_name: r.get::<Option<String>, _>("market_name").unwrap_or_default(),
+        entity_id: r.try_get("entity_id").unwrap_or(None),
+        entity_name,
         channel_id: r.get("channel_id"),
         channel_name: r.get::<Option<String>, _>("channel_name").unwrap_or_default(),
         funnel_stage_id: r.get("funnel_stage_id"),
@@ -128,6 +148,9 @@ fn row_to_channel_view(r: sqlx::postgres::PgRow) -> ChannelView {
         jenis_konten: r.get("jenis_konten"),
         judul: r.get("judul"),
         isi_konten: r.get("isi_konten"),
+        media_file,
+        media_url,
+        is_image,
     }
 }
 
@@ -205,4 +228,3 @@ pub(crate) async fn fetch_latest_1m_perf(
         labeled,
     })
 }
-

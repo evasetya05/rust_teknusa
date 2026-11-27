@@ -83,6 +83,15 @@ pub async fn task_add_post(
     if let Ok(ok) = res {
         let task_id: i64 = ok.get("id");
         sync_task_m2m(&state, task_id, &form).await;
+        if !session.is_admin() {
+            let _ = crate::db::pg_query(
+                "INSERT INTO kanban_task_assignees (task_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+            )
+            .bind(task_id)
+            .bind(user.id)
+            .execute(&state.db)
+            .await;
+        }
         session.push_flash("success", "Task berhasil ditambahkan.");
         let board_id: Option<i64> =
             crate::db::pg_query_scalar("SELECT board_id FROM kanban_column WHERE id = ?")
@@ -105,12 +114,13 @@ pub async fn task_edit_get(
     session: SessionContext,
     AxumPath(pk): AxumPath<i64>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let row = crate::db::pg_query(
         "SELECT t.id, t.column_id, c.board_id, b.name AS board_name, t.title, t.description,
-                t.priority, t.start_date, t.due_date, t.completed
+                t.priority, t.start_date, t.due_date, t.completed, t.created_by_id
          FROM kanban_task t
          JOIN kanban_column c ON c.id = t.column_id
          JOIN kanban_board b ON b.id = c.board_id
@@ -125,6 +135,7 @@ pub async fn task_edit_get(
         return Redirect::to("/kanban/").into_response();
     };
     let board_id: i64 = r.get("board_id");
+    let created_by_id: Option<i32> = r.get("created_by_id");
     let sd: Option<NaiveDate> = r.get("start_date");
     let dd: Option<NaiveDate> = r.get("due_date");
 
@@ -134,6 +145,10 @@ pub async fn task_edit_get(
             .fetch_all(&state.db)
             .await
             .unwrap_or_default();
+
+    if !session.is_admin() && created_by_id != Some(user.id) && !selected_assignees.contains(&user.id) {
+        return Redirect::to(&format!("/kanban/board/{}/", board_id)).into_response();
+    }
     let selected_labels: Vec<i64> =
         crate::db::pg_query_scalar("SELECT label_id FROM kanban_task_labels WHERE task_id = ?")
             .bind(pk)

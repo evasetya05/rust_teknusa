@@ -6,7 +6,12 @@ use sqlx::Row;
 use crate::state::AppState;
 use super::types::{opt_display_name, BoardView, ChecklistItemView};
 
-pub(crate) async fn fetch_boards(state: &AppState, eid: Option<&str>) -> Vec<BoardView> {
+pub(crate) async fn fetch_boards_for_user(
+    state: &AppState,
+    eid: Option<&str>,
+    is_admin: bool,
+    user_id: i32,
+) -> Vec<BoardView> {
     let mut sql = String::from(
         "SELECT b.id, b.entity_id, e.name AS entity_name, b.name, b.description, b.created_at
          FROM kanban_board b
@@ -15,6 +20,14 @@ pub(crate) async fn fetch_boards(state: &AppState, eid: Option<&str>) -> Vec<Boa
     );
     if eid.is_some() {
         sql.push_str(" AND b.entity_id = ?");
+    }
+    if !is_admin {
+        sql.push_str(&format!(
+            " AND (b.created_by_id = {0}
+               OR EXISTS (SELECT 1 FROM kanban_board_users bu WHERE bu.board_id = b.id AND bu.user_id = {0})
+               OR EXISTS (SELECT 1 FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id JOIN kanban_task_assignees ka ON ka.task_id = t.id WHERE c.board_id = b.id AND ka.user_id = {0}))",
+            user_id
+        ));
     }
     sql.push_str(" ORDER BY b.name ASC");
 
@@ -38,6 +51,10 @@ pub(crate) async fn fetch_boards(state: &AppState, eid: Option<&str>) -> Vec<Boa
             }
         })
         .collect()
+}
+
+pub(crate) async fn fetch_boards(state: &AppState, eid: Option<&str>) -> Vec<BoardView> {
+    fetch_boards_for_user(state, eid, true, 0).await
 }
 
 pub(crate) async fn fetch_one_board(state: &AppState, pk: i64) -> Option<BoardView> {
@@ -101,7 +118,7 @@ pub(crate) async fn fetch_columns_for_board_or_entity(
 }
 
 pub(crate) async fn fetch_active_users(state: &AppState) -> Vec<serde_json::Value> {
-    crate::db::pg_query("SELECT id, username, first_name, last_name FROM auth_user WHERE is_active = 1 ORDER BY username")
+    crate::db::pg_query("SELECT id, username, first_name, last_name, is_staff, is_superuser FROM auth_user WHERE is_active = 1 ORDER BY username")
         .fetch_all(&state.db)
         .await
         .unwrap_or_default()
@@ -110,10 +127,14 @@ pub(crate) async fn fetch_active_users(state: &AppState) -> Vec<serde_json::Valu
             let u: String = r.get("username");
             let f: String = r.get("first_name");
             let l: String = r.get("last_name");
+            let is_staff: bool = r.get("is_staff");
+            let is_super: bool = r.get("is_superuser");
             let full = format!("{} {}", f.trim(), l.trim()).trim().to_string();
             serde_json::json!({
                 "id": r.get::<i32, _>("id"),
+                "username": u,
                 "name": if full.is_empty() { u } else { full },
+                "is_admin": is_staff || is_super,
             })
         })
         .collect()
@@ -135,11 +156,63 @@ pub(crate) async fn fetch_labels(state: &AppState) -> Vec<serde_json::Value> {
         .collect()
 }
 
+pub(crate) async fn grant_user_kanban_access(
+    state: &AppState,
+    user_id: i32,
+    board_id: Option<i64>,
+) {
+    let _ = crate::db::pg_query(
+        "INSERT INTO auth_user_app_access (user_id, app_name) VALUES (?, 'kanban') ON CONFLICT DO NOTHING",
+    )
+    .bind(user_id)
+    .execute(&state.db)
+    .await;
+
+    if let Some(bid) = board_id {
+        let _ = crate::db::pg_query(
+            "INSERT INTO kanban_board_users (board_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        )
+        .bind(bid)
+        .bind(user_id)
+        .execute(&state.db)
+        .await;
+
+        let board_eid: Option<String> = crate::db::pg_query_scalar(
+            "SELECT entity_id FROM kanban_board WHERE id = ? LIMIT 1",
+        )
+        .bind(bid)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None)
+        .flatten();
+
+        if let Some(eid) = board_eid {
+            if !eid.trim().is_empty() {
+                let _ = crate::db::pg_query(
+                    "INSERT INTO auth_user_entity_access (user_id, entity_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                )
+                .bind(user_id)
+                .bind(crate::models::normalize_uuid(&eid))
+                .execute(&state.db)
+                .await;
+            }
+        }
+    }
+}
+
 pub(crate) async fn sync_task_m2m(
     state: &AppState,
     task_id: i64,
     form: &HashMap<String, Vec<String>>,
 ) {
+    let board_id: Option<i64> = crate::db::pg_query_scalar(
+        "SELECT c.board_id FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id WHERE t.id = ? LIMIT 1",
+    )
+    .bind(task_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+
     let _ = crate::db::pg_query("DELETE FROM kanban_task_assignees WHERE task_id = ?")
         .bind(task_id)
         .execute(&state.db)
@@ -154,6 +227,7 @@ pub(crate) async fn sync_task_m2m(
                 .bind(uid)
                 .execute(&state.db)
                 .await;
+                grant_user_kanban_access(state, uid, board_id).await;
             }
         }
     }

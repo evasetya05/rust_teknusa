@@ -121,24 +121,36 @@
       <div class="collapse navbar-collapse" id="navbarNav">
         {% if user.is_authenticated %}
         <ul class="navbar-nav me-auto">
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.leads) %}
           <li class="nav-item">
             <a class="nav-link" href="/leads/"><i class="fas fa-user-plus me-1"></i>Leads</a>
           </li>
+          {% endif %}
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.lean) %}
           <li class="nav-item">
             <a class="nav-link" href="/lean/"><i class="fas fa-stream me-1"></i>Lean</a>
           </li>
+          {% endif %}
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.ledger) %}
           <li class="nav-item">
             <a class="nav-link" href="/ledger/"><i class="fas fa-book me-1"></i>Ledger</a>
           </li>
+          {% endif %}
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.kanban) %}
           <li class="nav-item">
             <a class="nav-link" href="/kanban/"><i class="fas fa-columns me-1"></i>Kanban</a>
           </li>
+          {% endif %}
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.gantt) %}
           <li class="nav-item">
             <a class="nav-link" href="/gantt/"><i class="fas fa-chart-gantt me-1"></i>Gantt</a>
           </li>
+          {% endif %}
+          {% if user.is_admin or (allowed_apps_map and allowed_apps_map.post_media) %}
           <li class="nav-item">
             <a class="nav-link" href="/post_media/"><i class="fas fa-photo-video me-1"></i>Post Media</a>
           </li>
+          {% endif %}
           {% if user.is_admin %}
           <li class="nav-item">
             <a class="nav-link" href="/agent/briefing/"><i class="fas fa-robot me-1"></i>Agent</a>
@@ -155,11 +167,12 @@
             <a href="#" class="entity-switcher-btn" data-bs-toggle="dropdown" aria-expanded="false">
               <span class="dot {% if not current_entity %}all{% endif %}"></span>
               <i class="fas fa-building me-1" style="font-size: 0.8rem; opacity: 0.7;"></i>
-              {% if current_entity %}{{ current_entity.name }}{% else %}Semua Perusahaan{% endif %}
+              {% if current_entity %}{{ current_entity.name }}{% elif user.is_admin %}Semua Perusahaan{% else %}Belum Ada Perusahaan{% endif %}
               <i class="fas fa-chevron-down" style="font-size: 0.65rem; opacity: 0.7;"></i>
             </a>
             <ul class="dropdown-menu dropdown-menu-end">
               <li><span class="dropdown-header"><i class="fas fa-building me-1"></i>Pilih Perusahaan</span></li>
+              {% if user.is_admin %}
               <li>
                 <form method="post" action="/entity/select/">
                   <input type="hidden" name="entity_id" value="all">
@@ -170,8 +183,9 @@
                   </button>
                 </form>
               </li>
+              {% endif %}
               {% if entities %}
-              <li><hr class="dropdown-divider my-1"></li>
+              {% if user.is_admin %}<li><hr class="dropdown-divider my-1"></li>{% endif %}
               {% for ent in entities %}
               <li>
                 <form method="post" action="/entity/select/">
@@ -191,6 +205,7 @@
               </li>
               {% endfor %}
               {% endif %}
+              {% if user.is_admin %}
               <li><hr class="dropdown-divider my-1"></li>
               <li>
                 <a href="/entity/" class="entity-item" style="color: #2563eb;">
@@ -198,6 +213,7 @@
                   <span>Kelola Perusahaan</span>
                 </a>
               </li>
+              {% endif %}
             </ul>
           </div>
 
@@ -206,8 +222,12 @@
               <i class="fas fa-user-circle" style="font-size: 0.9rem;"></i>
               {{ user.full_name | default(value=user.username) }}
             </a>
-            <ul class="dropdown-menu dropdown-menu-end" style="border-radius:12px; min-width:180px; box-shadow: 0 12px 40px rgba(0,0,0,0.18); border:none; padding:8px;">
+            <ul class="dropdown-menu dropdown-menu-end" style="border-radius:12px; min-width:200px; box-shadow: 0 12px 40px rgba(0,0,0,0.18); border:none; padding:8px;">
               <li><a class="dropdown-item rounded-2" href="/dashboard/"><i class="fas fa-tachometer-alt me-2 text-muted"></i>Dashboard</a></li>
+              {% if user.is_admin %}
+              <li><a class="dropdown-item rounded-2" href="/account/users/"><i class="fas fa-users-cog me-2 text-muted"></i>Kelola User</a></li>
+              {% endif %}
+              <li><a class="dropdown-item rounded-2" href="/account/password/"><i class="fas fa-key me-2 text-muted"></i>Ganti Password</a></li>
               <li><hr class="dropdown-divider"></li>
               <li><a class="dropdown-item rounded-2 text-danger" href="/logout/"><i class="fas fa-sign-out-alt me-2"></i>Logout</a></li>
             </ul>

@@ -289,23 +289,31 @@ pub async fn select_entity(
     }
     let eid = form.entity_id.trim().to_string();
     if eid == "all" {
-        session.payload.current_entity_id = "all".to_string();
-        session.push_flash("success", "Beralih ke semua perusahaan.");
+        if session.is_admin() {
+            session.payload.current_entity_id = "all".to_string();
+            session.push_flash("success", "Beralih ke semua perusahaan.");
+        } else {
+            session.push_flash("error", "Anda hanya dapat mengakses perusahaan yang ditugaskan kepada Anda.");
+        }
     } else if !eid.is_empty() {
         let norm = normalize_uuid(&eid);
-        let found = crate::db::pg_query_as::<Entity>(
-            "SELECT id, parent_id, name, code, description, email, phone, logo, is_active, created_at, updated_at
-             FROM entity_entity WHERE id = ? AND is_active = 1 LIMIT 1",
-        )
-        .bind(&norm)
-        .fetch_optional(&state.db)
-        .await
-        .unwrap_or(None);
-        if let Some(ent) = found {
-            session.payload.current_entity_id = ent.id.clone();
-            session.push_flash("success", format!("Beralih ke perusahaan: {}", ent.name));
+        if !session.is_admin() && !session.allowed_entity_ids.contains(&norm) {
+            session.push_flash("error", "Anda tidak memiliki izin mengakses perusahaan tersebut.");
         } else {
-            session.push_flash("error", "Gagal beralih perusahaan.");
+            let found = crate::db::pg_query_as::<Entity>(
+                "SELECT id, parent_id, name, code, description, email, phone, logo, is_active, created_at, updated_at
+                 FROM entity_entity WHERE id = ? AND is_active = 1 LIMIT 1",
+            )
+            .bind(&norm)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
+            if let Some(ent) = found {
+                session.payload.current_entity_id = ent.id.clone();
+                session.push_flash("success", format!("Beralih ke perusahaan: {}", ent.name));
+            } else {
+                session.push_flash("error", "Gagal beralih perusahaan.");
+            }
         }
     }
 

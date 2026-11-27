@@ -1,3 +1,4 @@
+pub mod account;
 pub mod agent;
 pub mod auth;
 pub mod dashboard;
@@ -22,6 +23,20 @@ pub fn build_router() -> Router<AppState> {
         .route("/register/", get(auth::register_get).post(auth::register_post))
         .route("/logout/", get(auth::logout_handler).post(auth::logout_handler))
         .route("/account/result.html", get(auth::account_result))
+        // Account & User Management
+        .route("/account/users/", get(account::user_list))
+        .route(
+            "/account/users/create/",
+            get(account::user_create_get).post(account::user_create_post),
+        )
+        .route(
+            "/account/users/:pk/edit/",
+            get(account::user_edit_get).post(account::user_edit_post),
+        )
+        .route(
+            "/account/password/",
+            get(account::change_password_get).post(account::change_password_post),
+        )
         // Dashboard
         .route("/dashboard/", get(dashboard::dashboard_view))
         // Entity
@@ -117,6 +132,11 @@ pub fn build_router() -> Router<AppState> {
         .route("/ledger/dimensions/create/", post(ledger::dimensions_create_post))
         // Post Media
         .route("/post_media/", get(post_media::channel_list))
+        .route("/post_media/calendar/", get(post_media::post_media_calendar))
+        .route(
+            "/post_media/calendar/events/",
+            get(post_media::post_media_calendar_events),
+        )
         .route("/post_media/post_media_home/", get(post_media::post_media_home))
         .route("/post_media/channel/:pk/", get(post_media::channel_detail))
         .route(

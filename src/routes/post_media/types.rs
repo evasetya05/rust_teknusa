@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDateTime;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize)]
@@ -12,10 +12,8 @@ pub struct LookupRow {
 #[derive(Clone, Debug, Serialize)]
 pub struct ChannelView {
     pub id: i64,
-    pub akun_id: Option<i64>,
-    pub akun_name: String,
-    pub for_market_id: Option<i64>,
-    pub market_name: String,
+    pub entity_id: Option<String>,
+    pub entity_name: String,
     pub channel_id: Option<i64>,
     pub channel_name: String,
     pub funnel_stage_id: Option<i64>,
@@ -29,6 +27,9 @@ pub struct ChannelView {
     pub jenis_konten: String,
     pub judul: String,
     pub isi_konten: String,
+    pub media_file: String,
+    pub media_url: String,
+    pub is_image: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -50,42 +51,25 @@ pub struct PerfView {
 #[derive(Deserialize)]
 pub struct ChannelFilterQuery {
     #[serde(default)]
-    pub market: String,
+    pub entity: String,
     #[serde(default)]
     pub channel: String,
-}
-
-#[derive(Deserialize)]
-pub struct ChannelFormInput {
-    #[serde(default)]
-    pub akun: String,
-    #[serde(default)]
-    pub for_market: String,
-    #[serde(default)]
-    pub channel: String,
-    #[serde(default)]
-    pub funnel_stage: String,
-    #[serde(default)]
-    pub kategori_biaya: String,
-    #[serde(default)]
-    pub amount: String,
-    #[serde(default)]
-    pub rencana_tanggal_posting: String,
-    #[serde(default)]
-    pub tanggal_posting: String,
-    #[serde(default)]
-    pub is_posted: Option<String>,
-    #[serde(default)]
-    pub jenis_konten: String,
-    pub judul: String,
-    #[serde(default)]
-    pub isi_konten: String,
 }
 
 #[derive(Deserialize)]
 pub struct IdeGenerateForm {
     #[serde(default)]
     pub kirim_telegram: Option<String>,
+}
+
+pub fn is_image_filename(path: &str) -> bool {
+    let lower = path.to_lowercase();
+    lower.ends_with(".png")
+        || lower.ends_with(".jpg")
+        || lower.ends_with(".jpeg")
+        || lower.ends_with(".gif")
+        || lower.ends_with(".webp")
+        || lower.ends_with(".svg")
 }
 
 pub fn metric_fields_for_platform(platform_raw: &str) -> Vec<&'static str> {
@@ -223,7 +207,10 @@ pub(crate) fn parse_dt_opt(raw: &str) -> Option<NaiveDateTime> {
     }
     NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M")
         .or_else(|_| NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S"))
-        .or_else(|_| NaiveDate::parse_from_str(t, "%Y-%m-%d").map(|d| d.and_hms_opt(0, 0, 0).unwrap()))
+        .or_else(|_| {
+            chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d")
+                .map(|d| d.and_hms_opt(0, 0, 0).unwrap())
+        })
         .ok()
 }
 
@@ -234,4 +221,3 @@ pub(crate) fn csv_escape(s: &str) -> String {
         s.to_string()
     }
 }
-

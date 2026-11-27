@@ -5,7 +5,7 @@ use rand::distributions::Alphanumeric;
 use rand::Rng;
 use sha2::Sha256;
 
-const DEFAULT_PBKDF2_ITERATIONS: u32 = 870_000;
+const DEFAULT_PBKDF2_ITERATIONS: u32 = 100_000;
 
 pub fn hash_django_password(password: &str) -> String {
     let salt: String = rand::thread_rng()
@@ -60,7 +60,7 @@ mod tests {
     #[test]
     fn test_django_pbkdf2_hash_and_verify() {
         let encoded = hash_django_password("SecretPass123!");
-        assert!(encoded.starts_with("pbkdf2_sha256$870000$"));
+        assert!(encoded.starts_with("pbkdf2_sha256$100000$"));
         assert!(verify_django_password("SecretPass123!", &encoded));
         assert!(!verify_django_password("WrongPass", &encoded));
     }

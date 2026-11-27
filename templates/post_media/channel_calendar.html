@@ -1,0 +1,61 @@
+{% extends "dashboard_layout.html" %}
+{% block title %}Post Media Calendar{% endblock %}
+
+{% block page_css %}
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.css" rel="stylesheet" />
+<style>
+  .calendar-container { background: white; padding: 20px; border-radius: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.05); }
+  .fc-event { cursor: pointer; padding: 2px 4px; font-size: 0.85em; }
+</style>
+{% endblock %}
+
+{% block main_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+  <div>
+    <h1 class="h2 mb-0"><i class="fas fa-calendar-alt text-primary me-2"></i>Post Media Calendar</h1>
+    <div class="small mt-1 d-flex align-items-center gap-3">
+      <span><span class="badge" style="background-color:#dc2626;">&nbsp;</span> <strong>Merah:</strong> Rencana Posting</span>
+      <span><span class="badge" style="background-color:#16a34a;">&nbsp;</span> <strong>Hijau:</strong> Sudah Rilis / Diposting</span>
+    </div>
+  </div>
+  <div class="d-flex gap-2">
+    <a href="/post_media/add/" class="btn btn-sm btn-primary"><i class="fas fa-plus me-1"></i> Tambah Konten</a>
+    <a href="/post_media/" class="btn btn-sm btn-outline-secondary"><i class="fas fa-list me-1"></i> Daftar Konten</a>
+  </div>
+</div>
+
+<div class="calendar-container">
+  <div id="calendar"></div>
+</div>
+{% endblock %}
+
+{% block page_js %}
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@5.11.3/main.min.js"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  var calendarEl = document.getElementById('calendar');
+  var isMobile = window.innerWidth < 768;
+  var calendar = new FullCalendar.Calendar(calendarEl, {
+    initialView: isMobile ? 'listWeek' : 'dayGridMonth',
+    headerToolbar: {
+      left: 'prev,next today',
+      center: 'title',
+      right: isMobile ? 'listWeek' : 'dayGridMonth,timeGridWeek,timeGridDay'
+    },
+    events: '/post_media/calendar/events/',
+    eventClick: function(info) {
+      if (info.event.url) {
+        window.location.href = info.event.url;
+        return false;
+      }
+    },
+    height: 'auto',
+    dayMaxEvents: true,
+    navLinks: true,
+    eventDisplay: 'block'
+  });
+  calendar.render();
+});
+</script>
+{% endblock %}
+

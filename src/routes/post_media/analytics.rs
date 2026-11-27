@@ -7,6 +7,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use tera::Context;
 
 use crate::auth::{redirect_with_session, render_page, SessionContext};
+use crate::models::normalize_uuid;
 use crate::state::AppState;
 use super::repository::{
     fetch_channels, fetch_latest_1m_perf, fetch_lookup, fetch_one_channel, get_or_create_perf,
@@ -23,15 +24,36 @@ pub async fn channel_analytics(
     if let Err(resp) = session.require_auth_redirect() {
         return resp;
     }
-    let markets = fetch_lookup(&state, "post_media_market").await;
     let digital_channels = fetch_lookup(&state, "post_media_digitalchannel").await;
-    let channels = fetch_channels(&state, &q.market, &q.channel, true).await;
+    let active_entity_filter = if !q.entity.trim().is_empty() {
+        Some(normalize_uuid(q.entity.trim()))
+    } else {
+        session.entity_filter_id()
+    };
 
-    let mut data_by_market = Vec::new();
-    for m in &markets {
+    let channels = fetch_channels(
+        &state,
+        active_entity_filter.as_deref(),
+        &q.channel,
+        true,
+    )
+    .await;
+
+    let mut data_by_entity = Vec::new();
+    for ent in &session.entities {
+        if let Some(ref ef) = active_entity_filter {
+            if normalize_uuid(&ent.id) != normalize_uuid(ef) {
+                continue;
+            }
+        }
         let mut list: Vec<ChannelView> = channels
             .iter()
-            .filter(|c| c.for_market_id == Some(m.id))
+            .filter(|c| {
+                c.entity_id
+                    .as_deref()
+                    .map(|id| normalize_uuid(id) == normalize_uuid(&ent.id))
+                    .unwrap_or(false)
+            })
             .cloned()
             .collect();
         if list.is_empty() {
@@ -46,18 +68,43 @@ pub async fn channel_analytics(
                 "perf_1m": perf_1m,
             }));
         }
-        data_by_market.push(serde_json::json!({
-            "market": m,
+        data_by_entity.push(serde_json::json!({
+            "entity": ent,
             "channels": channel_data,
         }));
     }
 
+    if session.is_admin() && active_entity_filter.is_none() {
+        let mut unassigned: Vec<ChannelView> = channels
+            .iter()
+            .filter(|c| c.entity_id.is_none())
+            .cloned()
+            .collect();
+        if !unassigned.is_empty() {
+            unassigned.sort_by(|a, b| b.tanggal_posting.cmp(&a.tanggal_posting));
+            let mut channel_data = Vec::new();
+            for ch in unassigned {
+                let perf_1m = fetch_latest_1m_perf(&state, ch.id, &ch.channel_name).await;
+                channel_data.push(serde_json::json!({
+                    "obj": ch,
+                    "perf_1m": perf_1m,
+                }));
+            }
+            data_by_entity.push(serde_json::json!({
+                "entity": { "id": "", "name": "Umum / Tanpa Perusahaan" },
+                "channels": channel_data,
+            }));
+        }
+    }
+
     let mut ctx = Context::new();
-    ctx.insert("markets", &markets);
     ctx.insert("digital_channels", &digital_channels);
-    ctx.insert("selected_market", &q.market);
+    ctx.insert(
+        "selected_entity",
+        &active_entity_filter.unwrap_or_default(),
+    );
     ctx.insert("selected_channel_type", &q.channel);
-    ctx.insert("data_by_market", &data_by_market);
+    ctx.insert("data_by_entity", &data_by_entity);
     render_page(&state, &session, "post_media/channel_analytics.html", ctx)
 }
 
@@ -69,9 +116,21 @@ pub async fn export_channel_analytics(
     if let Err(resp) = session.require_auth_redirect() {
         return resp;
     }
-    let channels = fetch_channels(&state, &q.market, &q.channel, true).await;
+    let active_entity_filter = if !q.entity.trim().is_empty() {
+        Some(normalize_uuid(q.entity.trim()))
+    } else {
+        session.entity_filter_id()
+    };
+
+    let channels = fetch_channels(
+        &state,
+        active_entity_filter.as_deref(),
+        &q.channel,
+        true,
+    )
+    .await;
     let mut csv = String::from(
-        "\u{FEFF}Market,Judul,Jenis Konten,Channel,Tanggal Posting,Performance (1 Bulan)\n",
+        "\u{FEFF}Perusahaan,Judul,Jenis Konten,Channel,Tanggal Posting,Performance (1 Bulan)\n",
     );
 
     for ch in channels {
@@ -91,7 +150,7 @@ pub async fn export_channel_analytics(
         };
         csv.push_str(&format!(
             "{},{},{},{},{},{}\n",
-            csv_escape(&ch.market_name),
+            csv_escape(&ch.entity_name),
             csv_escape(&ch.judul),
             csv_escape(&ch.jenis_konten),
             csv_escape(&ch.channel_name),
@@ -190,4 +249,3 @@ pub async fn update_performance_post(
         &format!("/post_media/channel/{}/", pk),
     )
 }
-

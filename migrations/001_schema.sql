@@ -312,6 +312,7 @@ CREATE TABLE IF NOT EXISTS post_media_biaya (
 
 CREATE TABLE IF NOT EXISTS post_media_channel (
     id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
     akun_id BIGINT DEFAULT NULL,
     for_market_id BIGINT DEFAULT NULL,
     channel_id BIGINT DEFAULT NULL,
@@ -324,13 +325,35 @@ CREATE TABLE IF NOT EXISTS post_media_channel (
     jenis_konten varchar(100) NOT NULL DEFAULT '',
     judul varchar(200) NOT NULL,
     isi_konten TEXT NOT NULL,
+    media_file varchar(255) DEFAULT NULL,
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT post_media_ch_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE SET NULL,
     CONSTRAINT post_media_ch_akun_fk FOREIGN KEY (akun_id) REFERENCES post_media_akun (id) ON DELETE CASCADE,
     CONSTRAINT post_media_ch_market_fk FOREIGN KEY (for_market_id) REFERENCES post_media_market (id) ON DELETE CASCADE,
     CONSTRAINT post_media_ch_dc_fk FOREIGN KEY (channel_id) REFERENCES post_media_digitalchannel (id) ON DELETE CASCADE,
     CONSTRAINT post_media_ch_fs_fk FOREIGN KEY (funnel_stage_id) REFERENCES post_media_funnelstage (id) ON DELETE CASCADE,
     CONSTRAINT post_media_ch_biaya_fk FOREIGN KEY (kategori_biaya_id) REFERENCES post_media_biaya (id) ON DELETE CASCADE
+);
+
+ALTER TABLE post_media_channel ADD COLUMN IF NOT EXISTS entity_id char(32) DEFAULT NULL;
+ALTER TABLE post_media_channel ADD COLUMN IF NOT EXISTS media_file varchar(255) DEFAULT NULL;
+
+CREATE TABLE IF NOT EXISTS auth_user_app_access (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    app_name varchar(50) NOT NULL,
+    CONSTRAINT auth_user_app_access_uniq UNIQUE (user_id, app_name),
+    CONSTRAINT auth_user_app_user_fk FOREIGN KEY (user_id) REFERENCES auth_user (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS auth_user_entity_access (
+    id BIGSERIAL PRIMARY KEY,
+    user_id INTEGER NOT NULL,
+    entity_id char(32) NOT NULL,
+    CONSTRAINT auth_user_entity_access_uniq UNIQUE (user_id, entity_id),
+    CONSTRAINT auth_user_entity_user_fk FOREIGN KEY (user_id) REFERENCES auth_user (id) ON DELETE CASCADE,
+    CONSTRAINT auth_user_entity_ent_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS post_media_channelperformance (
@@ -359,6 +382,15 @@ CREATE TABLE IF NOT EXISTS kanban_board (
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT kanban_board_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
     CONSTRAINT kanban_board_user_fk FOREIGN KEY (created_by_id) REFERENCES auth_user (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS kanban_board_users (
+    id BIGSERIAL PRIMARY KEY,
+    board_id BIGINT NOT NULL,
+    user_id INTEGER NOT NULL,
+    CONSTRAINT kanban_board_users_uniq UNIQUE (board_id, user_id),
+    CONSTRAINT kanban_bu_board_fk FOREIGN KEY (board_id) REFERENCES kanban_board (id) ON DELETE CASCADE,
+    CONSTRAINT kanban_bu_user_fk FOREIGN KEY (user_id) REFERENCES auth_user (id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS kanban_column (

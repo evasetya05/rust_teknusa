@@ -94,19 +94,29 @@ pub async fn gantt_view(
     }
 
     let today = Utc::now().date_naive();
-    let all_entities = crate::db::pg_query_as::<Entity>(
+    let is_admin = session.is_admin();
+    let uid = session.user.as_ref().map(|u| u.id).unwrap_or(0);
+    let raw_all_entities = crate::db::pg_query_as::<Entity>(
         "SELECT id, parent_id, name, code, description, email, phone, logo, is_active, created_at, updated_at
          FROM entity_entity WHERE is_active = 1 ORDER BY name ASC",
     )
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
+    let all_entities: Vec<Entity> = if is_admin {
+        raw_all_entities
+    } else {
+        raw_all_entities
+            .into_iter()
+            .filter(|e| session.allowed_entity_ids.contains(&normalize_uuid(&e.id)))
+            .collect()
+    };
 
     let mut selected_entity_id = if let Some(ref ep) = q.entity {
         let trimmed = ep.trim();
         if trimmed.is_empty() {
             session.current_entity_id.clone()
-        } else if trimmed == "all" {
+        } else if trimmed == "all" && is_admin {
             session.payload.current_entity_id = "all".to_string();
             "all".to_string()
         } else {
@@ -114,13 +124,21 @@ pub async fn gantt_view(
             if let Some(found) = all_entities.iter().find(|e| normalize_uuid(&e.id) == norm) {
                 session.payload.current_entity_id = found.id.clone();
                 found.id.clone()
-            } else {
+            } else if is_admin {
                 "all".to_string()
+            } else {
+                all_entities.first().map(|e| e.id.clone()).unwrap_or_else(|| "__none__".to_string())
             }
         }
     } else {
         session.current_entity_id.clone()
     };
+    if !is_admin && (selected_entity_id == "all" || selected_entity_id.is_empty()) {
+        selected_entity_id = all_entities
+            .first()
+            .map(|e| e.id.clone())
+            .unwrap_or_else(|| "__none__".to_string());
+    }
 
     let current_entity_obj = if selected_entity_id != "all" {
         let norm = normalize_uuid(&selected_entity_id);
@@ -223,6 +241,12 @@ pub async fn gantt_view(
         }
         if !show_nodate {
             t_sql.push_str(" AND NOT (t.start_date IS NULL AND t.due_date IS NULL)");
+        }
+        if !is_admin {
+            t_sql.push_str(&format!(
+                " AND (t.created_by_id = {} OR EXISTS (SELECT 1 FROM kanban_task_assignees ka WHERE ka.task_id = t.id AND ka.user_id = {}))",
+                uid, uid
+            ));
         }
         t_sql.push_str(" ORDER BY e.name ASC, b.name ASC, t.start_date ASC, t.due_date ASC, t.id ASC");
 
