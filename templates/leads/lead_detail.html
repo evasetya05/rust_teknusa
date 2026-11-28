@@ -19,6 +19,14 @@
       <div class="card-header bg-white fw-bold">Informasi Lead</div>
       <div class="card-body small">
         <dl class="row mb-0">
+          <dt class="col-5 text-muted">Batch Lead</dt>
+          <dd class="col-7">
+            {% if lead.batch_name %}
+            <a href="/leads/?batch_id={{ lead.batch_id }}" class="badge bg-primary bg-opacity-10 text-primary border text-decoration-none"><i class="fas fa-layer-group me-1"></i>{{ lead.batch_name }}</a>
+            {% else %}
+            <span class="text-muted">-</span>
+            {% endif %}
+          </dd>
           <dt class="col-5 text-muted">Status</dt><dd class="col-7 fw-bold text-primary">{{ lead.status_label }}</dd>
           <dt class="col-5 text-muted">Prioritas</dt><dd class="col-7">{{ lead.priority_label }}</dd>
           <dt class="col-5 text-muted">Sumber</dt><dd class="col-7">{{ lead.lead_source_label }}</dd>

@@ -100,7 +100,7 @@
           <p class="text-muted small mb-2">
             Centang task Kanban tertentu yang ingin Anda tampilkan untuk user ini (user non-admin hanya melihat task yang dicentang di sini atau yang mereka buat sendiri):
           </p>
-          <div class="border rounded p-2 bg-light" style="max-height: 480px; overflow-y: auto;">
+          <div class="border rounded p-2 bg-light" style="max-height: 300px; overflow-y: auto;">
             {% for t in all_kanban_tasks %}
             <div class="form-check py-1 border-bottom">
               <input class="form-check-input" type="checkbox" name="kanban_tasks" value="{{ t.id }}" id="kt_{{ t.id }}"
@@ -113,6 +113,30 @@
             </div>
             {% else %}
             <div class="text-muted small py-3 text-center">Belum ada task Kanban.</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mt-3">
+        <div class="card-header bg-white fw-bold">4. Hak Akses Batch Lead Spesifik</div>
+        <div class="card-body">
+          <p class="text-muted small mb-2">
+            Centang batch lead yang boleh dibuka oleh user ini (user non-admin hanya melihat lead di dalam batch yang dicentang atau lead yang ditugaskan kepadanya):
+          </p>
+          <div class="border rounded p-2 bg-light" style="max-height: 280px; overflow-y: auto;">
+            {% for b in all_lead_batches %}
+            <div class="form-check py-1 border-bottom">
+              <input class="form-check-input" type="checkbox" name="lead_batches" value="{{ b.id }}" id="lb_{{ b.id }}"
+                     {% if b.id in selected_lead_batches %}checked{% endif %}>
+              <label class="form-check-label small" for="lb_{{ b.id }}">
+                <span class="badge bg-secondary me-1">{{ b.entity_name }}</span>
+                <strong>{{ b.name }}</strong>
+                <span class="text-muted ms-1">({{ b.lead_count }} lead)</span>
+              </label>
+            </div>
+            {% else %}
+            <div class="text-muted small py-3 text-center">Belum ada batch lead.</div>
             {% endfor %}
           </div>
         </div>

@@ -450,12 +450,24 @@ pub(crate) async fn balance_by_prefix(
         if !prefixes.iter().any(|p| code.starts_with(p)) {
             continue;
         }
-        let bal = calculate_account_balance(state, acc, eid, mode, period, year, false).await as f64;
-        total += bal;
+        let (d, c) = sum_account_dc(state, acc.id, eid, mode, period, year, false).await;
+        let bal = if acc.balance_type == "Debit" {
+            d - c
+        } else {
+            c - d
+        };
+        let bal_f = bal as f64;
+        total += bal_f;
         detail.push(serde_json::json!({
+            "id": acc.id,
             "coa": code,
             "name": acc.account_name,
-            "balance": format!("{:.2}", bal),
+            "account_type": acc.account_type,
+            "balance_type": acc.balance_type,
+            "debit": d,
+            "credit": c,
+            "balance": format!("{:.2}", bal_f),
+            "balance_num": bal,
         }));
     }
     (total, detail)

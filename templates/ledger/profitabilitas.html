@@ -1,6 +1,13 @@
 {% extends "dashboard_layout.html" %}
 {% block title %}Analisis Profitabilitas - Ledger{% endblock %}
 
+{% block page_css %}
+<style>
+.ratio-card { cursor: pointer; transition: transform .15s, box-shadow .15s; }
+.ratio-card:hover { transform: translateY(-2px); box-shadow: 0 .5rem 1rem rgba(0,0,0,.1) !important; }
+</style>
+{% endblock %}
+
 {% block main_content %}
 <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom">
   <h1 class="h3 mb-0">Analisis Profitabilitas</h1>
@@ -43,18 +50,135 @@
 <div class="row g-3">
   {% for r in ratios %}
   <div class="col-md-6">
-    <div class="card border-0 shadow-sm h-100">
+    <div class="card border-0 shadow-sm h-100 ratio-card" role="button" data-bs-toggle="modal" data-bs-target="#modal-ratio-{{ r.key }}">
       <div class="card-body">
         <div class="d-flex justify-content-between align-items-center mb-2">
           <h5 class="h6 fw-bold mb-0">{{ r.nama }}</h5>
           <span class="badge bg-primary fs-6">{{ r.hasil }}</span>
         </div>
         <div class="small text-muted mb-1">Rumus: {{ r.rumus }}</div>
-        <div class="small font-monospace">{{ r.detail }}</div>
+        <div class="small font-monospace mb-2">{{ r.detail }}</div>
+        <small class="text-primary"><i class="fas fa-search-plus me-1"></i>Klik untuk detail akun</small>
       </div>
     </div>
   </div>
   {% endfor %}
 </div>
-{% endblock %}
 
+{% for r in ratios %}
+<div class="modal fade" id="modal-ratio-{{ r.key }}" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <div>
+          <h5 class="modal-title fw-bold mb-0">{{ r.nama }}</h5>
+          <small class="text-muted">Rumus: {{ r.rumus }}</small>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div class="alert alert-light border d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+          <div class="small">
+            <div><strong>{{ r.num_label }}:</strong> Rp {{ r.num_value | intcomma }}</div>
+            <div><strong>{{ r.den_label }}:</strong> Rp {{ r.den_value | intcomma }}</div>
+          </div>
+          <div class="text-end">
+            <div class="small text-muted">Hasil Rasio</div>
+            <span class="badge bg-primary fs-5">{{ r.hasil }}</span>
+          </div>
+        </div>
+
+        <h6 class="fw-bold text-uppercase small text-muted mb-2">Pembilang: {{ r.num_label }} (Rp {{ r.num_value | intcomma }})</h6>
+        {% for comp in r.num_components %}
+        <div class="card border mb-3">
+          <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center small">
+            <div>
+              <span class="badge {% if comp.sign == '+' %}bg-success{% else %}bg-danger{% endif %} me-1">{{ comp.sign }}</span>
+              <strong>{{ comp.label }}</strong>
+            </div>
+            <span class="fw-bold font-monospace">Rp {{ comp.subtotal | intcomma }}</span>
+          </div>
+          {% if comp.accounts %}
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Kode CoA</th>
+                  <th>Nama Akun</th>
+                  <th>Tipe</th>
+                  <th class="text-end">Debit</th>
+                  <th class="text-end">Kredit</th>
+                  <th class="text-end">Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for acc in comp.accounts %}
+                <tr>
+                  <td class="font-monospace">{{ acc.coa }}</td>
+                  <td>{{ acc.name }}</td>
+                  <td><span class="badge bg-secondary bg-opacity-10 text-dark border">{{ acc.account_type }}</span></td>
+                  <td class="text-end font-monospace">Rp {{ acc.debit | intcomma }}</td>
+                  <td class="text-end font-monospace">Rp {{ acc.credit | intcomma }}</td>
+                  <td class="text-end font-monospace fw-bold">Rp {{ acc.balance_num | intcomma }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="p-3 text-muted small fst-italic">Belum ada akun pada kategori ini.</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+
+        <h6 class="fw-bold text-uppercase small text-muted mt-4 mb-2">Penyebut: {{ r.den_label }} (Rp {{ r.den_value | intcomma }})</h6>
+        {% for comp in r.den_components %}
+        <div class="card border mb-2">
+          <div class="card-header bg-light py-2 d-flex justify-content-between align-items-center small">
+            <div>
+              <span class="badge {% if comp.sign == '+' %}bg-success{% else %}bg-danger{% endif %} me-1">{{ comp.sign }}</span>
+              <strong>{{ comp.label }}</strong>
+            </div>
+            <span class="fw-bold font-monospace">Rp {{ comp.subtotal | intcomma }}</span>
+          </div>
+          {% if comp.accounts %}
+          <div class="table-responsive">
+            <table class="table table-sm table-hover mb-0 small">
+              <thead class="table-light">
+                <tr>
+                  <th>Kode CoA</th>
+                  <th>Nama Akun</th>
+                  <th>Tipe</th>
+                  <th class="text-end">Debit</th>
+                  <th class="text-end">Kredit</th>
+                  <th class="text-end">Saldo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for acc in comp.accounts %}
+                <tr>
+                  <td class="font-monospace">{{ acc.coa }}</td>
+                  <td>{{ acc.name }}</td>
+                  <td><span class="badge bg-secondary bg-opacity-10 text-dark border">{{ acc.account_type }}</span></td>
+                  <td class="text-end font-monospace">Rp {{ acc.debit | intcomma }}</td>
+                  <td class="text-end font-monospace">Rp {{ acc.credit | intcomma }}</td>
+                  <td class="text-end font-monospace fw-bold">Rp {{ acc.balance_num | intcomma }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="p-3 text-muted small fst-italic">Belum ada akun pada kategori ini.</div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endblock %}

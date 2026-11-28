@@ -10,11 +10,12 @@ use crate::auth::{redirect_with_session, render_page, SessionContext};
 use crate::models::normalize_uuid;
 use crate::state::AppState;
 use super::repository::{
-    fetch_lead_interactions, fetch_one_lead, load_users_options, query_leads,
+    fetch_batches_for_user, fetch_lead_interactions, fetch_one_lead, load_users_options,
+    query_leads, user_can_access_lead,
 };
 use super::types::{
-    choice_options, first_val, non_empty_or, opt_str, parse_form_pairs, LeadDetailPost,
-    LeadListQuery, LEAD_SOURCE_CHOICES, PRIORITY_CHOICES, STATUS_CHOICES,
+    choice_options, first_val, non_empty_or, opt_str, parse_form_pairs, LeadCreateQuery,
+    LeadDetailPost, LeadListQuery, LEAD_SOURCE_CHOICES, PRIORITY_CHOICES, STATUS_CHOICES,
 };
 
 pub async fn lead_list(
@@ -22,16 +23,28 @@ pub async fn lead_list(
     session: SessionContext,
     Query(q): Query<LeadListQuery>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
 
     let eid = session.entity_filter_id();
     let src_filter = q.lead_source.as_deref().filter(|s| !s.is_empty());
-    let leads = query_leads(&state, eid.as_deref(), src_filter).await;
+    let leads = query_leads(
+        &state,
+        eid.as_deref(),
+        src_filter,
+        q.batch_id,
+        session.is_admin(),
+        user.id,
+    )
+    .await;
+    let batches = fetch_batches_for_user(&state, eid.as_deref(), session.is_admin(), user.id).await;
 
     let mut ctx = Context::new();
     ctx.insert("leads", &leads);
+    ctx.insert("batches", &batches);
+    ctx.insert("selected_batch_id", &q.batch_id);
     ctx.insert("lead_source_choices", &choice_options(LEAD_SOURCE_CHOICES));
     ctx.insert("selected_lead_source", &q.lead_source.unwrap_or_default());
     render_page(&state, &session, "leads/lead_list.html", ctx)
@@ -39,16 +52,21 @@ pub async fn lead_list(
 
 pub async fn lead_detail_get(
     State(state): State<AppState>,
-    session: SessionContext,
+    mut session: SessionContext,
     AxumPath(pk): AxumPath<i64>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
 
     let Some(lead) = fetch_one_lead(&state, pk).await else {
         return Redirect::to("/leads/").into_response();
     };
+    if !user_can_access_lead(&state, &lead, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke lead atau batch ini.");
+        return redirect_with_session(&state, &session.payload, "/leads/");
+    }
     let interactions = fetch_lead_interactions(&state, pk).await;
 
     let mut ctx = Context::new();
@@ -65,12 +83,17 @@ pub async fn lead_detail_post(
     AxumPath(pk): AxumPath<i64>,
     Form(form): Form<LeadDetailPost>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let Some(lead) = fetch_one_lead(&state, pk).await else {
         return Redirect::to("/leads/").into_response();
     };
+    if !user_can_access_lead(&state, &lead, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke lead atau batch ini.");
+        return redirect_with_session(&state, &session.payload, "/leads/");
+    }
 
     let new_status = if !form.status.trim().is_empty() {
         form.status.trim().to_string()
@@ -151,12 +174,17 @@ pub async fn lead_follow_up_toggle_post(
     mut session: SessionContext,
     AxumPath(pk): AxumPath<i64>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let Some(lead) = fetch_one_lead(&state, pk).await else {
         return Redirect::to("/leads/").into_response();
     };
+    if !user_can_access_lead(&state, &lead, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke lead atau batch ini.");
+        return redirect_with_session(&state, &session.payload, "/leads/");
+    }
 
     let new_done = !lead.follow_up_completed;
     if new_done {
@@ -186,13 +214,22 @@ pub async fn lead_follow_up_toggle_post(
     redirect_with_session(&state, &session.payload, &format!("/leads/lead/{}/", pk))
 }
 
-pub async fn lead_create_get(State(state): State<AppState>, session: SessionContext) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+pub async fn lead_create_get(
+    State(state): State<AppState>,
+    session: SessionContext,
+    Query(q): Query<LeadCreateQuery>,
+) -> Response {
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
+    let eid = session.entity_filter_id();
+    let batches = fetch_batches_for_user(&state, eid.as_deref(), session.is_admin(), user.id).await;
     let mut ctx = Context::new();
     ctx.insert("is_edit", &false);
-    ctx.insert("default_entity_id", &session.entity_filter_id().unwrap_or_default());
+    ctx.insert("default_entity_id", &eid.unwrap_or_default());
+    ctx.insert("batches", &batches);
+    ctx.insert("selected_batch_id", &q.batch_id);
     ctx.insert("lead_source_choices", &choice_options(LEAD_SOURCE_CHOICES));
     ctx.insert("priority_choices", &choice_options(PRIORITY_CHOICES));
     ctx.insert("status_choices", &choice_options(STATUS_CHOICES));
@@ -205,9 +242,10 @@ pub async fn lead_create_post(
     mut session: SessionContext,
     RawForm(raw): RawForm,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let form = parse_form_pairs(&raw);
     let name = first_val(&form, "name");
     if name.is_empty() {
@@ -217,11 +255,15 @@ pub async fn lead_create_post(
 
     let entity_raw = first_val(&form, "entity");
     let entity_id = if entity_raw.is_empty() {
-        None
+        session.entity_filter_id()
     } else {
         Some(normalize_uuid(&entity_raw))
     };
-    let assigned_to_id: Option<i32> = first_val(&form, "assigned_to").parse().ok();
+    let batch_id: Option<i64> = first_val(&form, "batch_id").parse().ok();
+    let mut assigned_to_id: Option<i32> = first_val(&form, "assigned_to").parse().ok();
+    if !session.is_admin() && assigned_to_id.is_none() && batch_id.is_none() {
+        assigned_to_id = Some(user.id);
+    }
     let est_val: Option<Decimal> = first_val(&form, "estimated_value").parse().ok();
     let next_fu: Option<NaiveDate> =
         NaiveDate::parse_from_str(&first_val(&form, "next_follow_up"), "%Y-%m-%d").ok();
@@ -231,10 +273,11 @@ pub async fn lead_create_post(
 
     let res = crate::db::pg_query(
         "INSERT INTO leads_lead
-         (entity_id, name, email, phone, company, account_medsos, lead_source, assigned_to_id, priority, estimated_value, next_follow_up, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) RETURNING id",
+         (entity_id, batch_id, name, email, phone, company, account_medsos, lead_source, assigned_to_id, priority, estimated_value, next_follow_up, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP) RETURNING id",
     )
     .bind(entity_id)
+    .bind(batch_id)
     .bind(&name)
     .bind(opt_str(&first_val(&form, "email")))
     .bind(opt_str(&first_val(&form, "phone")))
@@ -278,20 +321,29 @@ pub async fn lead_create_post(
 
 pub async fn lead_edit_get(
     State(state): State<AppState>,
-    session: SessionContext,
+    mut session: SessionContext,
     AxumPath(pk): AxumPath<i64>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let Some(lead) = fetch_one_lead(&state, pk).await else {
         return Redirect::to("/leads/").into_response();
     };
+    if !user_can_access_lead(&state, &lead, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke lead atau batch ini.");
+        return redirect_with_session(&state, &session.payload, "/leads/");
+    }
     let interactions = fetch_lead_interactions(&state, pk).await;
+    let eid = session.entity_filter_id();
+    let batches = fetch_batches_for_user(&state, eid.as_deref(), session.is_admin(), user.id).await;
 
     let mut ctx = Context::new();
     ctx.insert("is_edit", &true);
     ctx.insert("lead", &lead);
+    ctx.insert("batches", &batches);
+    ctx.insert("selected_batch_id", &lead.batch_id);
     ctx.insert("interactions", &interactions);
     ctx.insert("lead_source_choices", &choice_options(LEAD_SOURCE_CHOICES));
     ctx.insert("priority_choices", &choice_options(PRIORITY_CHOICES));
@@ -306,8 +358,16 @@ pub async fn lead_edit_post(
     AxumPath(pk): AxumPath<i64>,
     RawForm(raw): RawForm,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
+    let Some(existing) = fetch_one_lead(&state, pk).await else {
+        return Redirect::to("/leads/").into_response();
+    };
+    if !user_can_access_lead(&state, &existing, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke lead atau batch ini.");
+        return redirect_with_session(&state, &session.payload, "/leads/");
     }
     let form = parse_form_pairs(&raw);
     let name = first_val(&form, "name");
@@ -322,6 +382,7 @@ pub async fn lead_edit_post(
     } else {
         Some(normalize_uuid(&entity_raw))
     };
+    let batch_id: Option<i64> = first_val(&form, "batch_id").parse().ok();
     let assigned_to_id: Option<i32> = first_val(&form, "assigned_to").parse().ok();
     let est_val: Option<Decimal> = first_val(&form, "estimated_value").parse().ok();
     let next_fu_str = first_val(&form, "next_follow_up");
@@ -331,11 +392,7 @@ pub async fn lead_edit_post(
     let status = non_empty_or(&first_val(&form, "status"), "new");
     let lead_source = opt_str(&first_val(&form, "lead_source"));
 
-    let existing = fetch_one_lead(&state, pk).await;
-    let date_changed = existing
-        .as_ref()
-        .map(|l| !next_fu_str.is_empty() && next_fu_str != l.next_follow_up)
-        .unwrap_or(false);
+    let date_changed = !next_fu_str.is_empty() && next_fu_str != existing.next_follow_up;
     let fu_completed_val = first_val(&form, "follow_up_completed");
     let checkbox_checked =
         fu_completed_val == "1" || fu_completed_val == "on" || fu_completed_val == "true";
@@ -350,13 +407,14 @@ pub async fn lead_edit_post(
     if completed {
         let _ = crate::db::pg_query(
             "UPDATE leads_lead
-             SET entity_id = ?, name = ?, email = ?, phone = ?, company = ?, account_medsos = ?,
+             SET entity_id = ?, batch_id = ?, name = ?, email = ?, phone = ?, company = ?, account_medsos = ?,
                  lead_source = ?, assigned_to_id = ?, priority = ?, estimated_value = ?, next_follow_up = ?,
                  follow_up_completed = 1, follow_up_completed_at = COALESCE(follow_up_completed_at, CURRENT_TIMESTAMP),
                  status = ?
              WHERE id = ?",
         )
         .bind(entity_id)
+        .bind(batch_id)
         .bind(&name)
         .bind(opt_str(&first_val(&form, "email")))
         .bind(opt_str(&first_val(&form, "phone")))
@@ -374,13 +432,14 @@ pub async fn lead_edit_post(
     } else {
         let _ = crate::db::pg_query(
             "UPDATE leads_lead
-             SET entity_id = ?, name = ?, email = ?, phone = ?, company = ?, account_medsos = ?,
+             SET entity_id = ?, batch_id = ?, name = ?, email = ?, phone = ?, company = ?, account_medsos = ?,
                  lead_source = ?, assigned_to_id = ?, priority = ?, estimated_value = ?, next_follow_up = ?,
                  follow_up_completed = 0, follow_up_completed_at = NULL,
                  status = ?
              WHERE id = ?",
         )
         .bind(entity_id)
+        .bind(batch_id)
         .bind(&name)
         .bind(opt_str(&first_val(&form, "email")))
         .bind(opt_str(&first_val(&form, "phone")))

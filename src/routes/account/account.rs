@@ -27,6 +27,7 @@ pub struct UserRowWithAccess {
     pub apps: Vec<String>,
     pub entities: Vec<String>,
     pub tasks_count: i64,
+    pub lead_batches_count: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -36,6 +37,14 @@ pub struct KanbanTaskChoice {
     pub board_name: String,
     pub entity_name: String,
     pub column_name: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct LeadBatchChoice {
+    pub id: i64,
+    pub name: String,
+    pub entity_name: String,
+    pub lead_count: i64,
 }
 
 fn app_choice_options() -> Vec<OptionItem> {
@@ -80,6 +89,30 @@ async fn load_all_kanban_tasks(state: &AppState) -> Vec<KanbanTaskChoice> {
                 .get::<Option<String>, _>("entity_name")
                 .unwrap_or_else(|| "Umum".to_string()),
             column_name: r.get("col_name"),
+        })
+        .collect()
+}
+
+async fn load_all_lead_batches(state: &AppState) -> Vec<LeadBatchChoice> {
+    let rows = crate::db::pg_query(
+        "SELECT b.id, b.name, e.name AS entity_name,
+                (SELECT COUNT(*) FROM leads_lead l WHERE l.batch_id = b.id) AS lead_count
+         FROM leads_batch b
+         LEFT JOIN entity_entity e ON e.id = b.entity_id
+         ORDER BY e.name ASC, b.created_at DESC, b.name ASC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    rows.into_iter()
+        .map(|r| LeadBatchChoice {
+            id: r.get("id"),
+            name: r.get("name"),
+            entity_name: r
+                .get::<Option<String>, _>("entity_name")
+                .unwrap_or_else(|| "Umum".to_string()),
+            lead_count: r.try_get("lead_count").unwrap_or(0),
         })
         .collect()
 }
@@ -169,6 +202,24 @@ async fn sync_user_permissions(
             }
         }
     }
+
+    let _ = crate::db::pg_query("DELETE FROM leads_batch_users WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&state.db)
+        .await;
+    if let Some(batches) = form.get("lead_batches") {
+        for b_raw in batches {
+            if let Ok(bid) = b_raw.trim().parse::<i64>() {
+                let _ = crate::db::pg_query(
+                    "INSERT INTO leads_batch_users (batch_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+                )
+                .bind(bid)
+                .bind(user_id)
+                .execute(&state.db)
+                .await;
+            }
+        }
+    }
 }
 
 pub async fn user_list(State(state): State<AppState>, session: SessionContext) -> Response {
@@ -211,11 +262,20 @@ pub async fn user_list(State(state): State<AppState>, session: SessionContext) -
         .await
         .unwrap_or(0);
 
+        let lead_batches_count: i64 = crate::db::pg_query_scalar(
+            "SELECT COUNT(*) FROM leads_batch_users WHERE user_id = ?",
+        )
+        .bind(u.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+
         users_with_access.push(UserRowWithAccess {
             user: uv,
             apps,
             entities,
             tasks_count,
+            lead_batches_count,
         });
     }
 
@@ -232,6 +292,7 @@ pub async fn user_create_get(State(state): State<AppState>, session: SessionCont
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
     render_page(&state, &session, "account/user_form.html", ctx)
 }
 
@@ -260,6 +321,7 @@ pub async fn user_create_post(
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
 
     if username.is_empty() || password1.is_empty() {
         ctx.insert("error", "Username dan password wajib diisi.");
@@ -368,14 +430,24 @@ pub async fn user_edit_get(
     .await
     .unwrap_or_default();
 
+    let selected_lead_batches: Vec<i64> = crate::db::pg_query_scalar(
+        "SELECT batch_id FROM leads_batch_users WHERE user_id = ?",
+    )
+    .bind(pk)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
     let mut ctx = Context::new();
     ctx.insert("target_user", &UserView::from(&u));
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
     ctx.insert("selected_apps", &selected_apps);
     ctx.insert("selected_entities", &selected_entities);
     ctx.insert("selected_tasks", &selected_tasks);
+    ctx.insert("selected_lead_batches", &selected_lead_batches);
     render_page(&state, &session, "account/user_edit.html", ctx)
 }
 
@@ -417,12 +489,23 @@ pub async fn user_edit_post(
             ctx.insert("app_choices", &app_choice_options());
             ctx.insert("all_entities", &load_all_entities(&state).await);
             ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+            ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
             ctx.insert("selected_apps", &form.get("apps").cloned().unwrap_or_default());
             ctx.insert("selected_entities", &form.get("entities").cloned().unwrap_or_default());
             ctx.insert(
                 "selected_tasks",
                 &form
                     .get("kanban_tasks")
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|s| s.parse::<i64>().ok())
+                    .collect::<Vec<_>>(),
+            );
+            ctx.insert(
+                "selected_lead_batches",
+                &form
+                    .get("lead_batches")
                     .cloned()
                     .unwrap_or_default()
                     .into_iter()

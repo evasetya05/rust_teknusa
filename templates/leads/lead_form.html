@@ -25,6 +25,15 @@
           </select>
         </div>
         <div class="col-md-6">
+          <label class="form-label small fw-bold">Batch Lead</label>
+          <select name="batch_id" class="form-select">
+            <option value="">-- Tanpa Batch --</option>
+            {% for b in batches %}
+            <option value="{{ b.id }}" {% if lead and lead.batch_id and lead.batch_id == b.id %}selected{% elif default_batch_id is defined and default_batch_id and default_batch_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-6">
           <label class="form-label small fw-bold">Email</label>
           <input type="email" name="email" class="form-control" value="{% if lead %}{{ lead.email }}{% endif %}">
         </div>

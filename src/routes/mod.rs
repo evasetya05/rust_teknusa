@@ -56,6 +56,16 @@ pub fn build_router() -> Router<AppState> {
         .route("/entity/select/", post(entity::select_entity))
         // Leads
         .route("/leads/", get(leads::lead_list))
+        .route("/leads/batches/", get(leads::batch_list))
+        .route(
+            "/leads/batches/create/",
+            get(leads::batch_create_get).post(leads::batch_create_post),
+        )
+        .route(
+            "/leads/batches/:pk/edit/",
+            get(leads::batch_edit_get).post(leads::batch_edit_post),
+        )
+        .route("/leads/batches/:pk/delete/", post(leads::batch_delete_post))
         .route("/leads/lead/:pk/", get(leads::lead_detail_get).post(leads::lead_detail_post))
         .route(
             "/leads/lead/:pk/follow-up/toggle/",

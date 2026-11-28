@@ -18,9 +18,9 @@ pub async fn lead_calendar_events(
     State(state): State<AppState>,
     session: SessionContext,
 ) -> Response {
-    if session.user.is_none() {
+    let Some(ref user) = session.user else {
         return Json(serde_json::json!([])).into_response();
-    }
+    };
     let eid = session.entity_filter_id();
     let mut sql = String::from(
         "SELECT id, name, next_follow_up, follow_up_completed, status
@@ -30,9 +30,17 @@ pub async fn lead_calendar_events(
     if eid.is_some() {
         sql.push_str(" AND entity_id = ?");
     }
+    if !session.is_admin() {
+        sql.push_str(
+            " AND (assigned_to_id = ? OR batch_id IN (SELECT batch_id FROM leads_batch_users WHERE user_id = ?))",
+        );
+    }
     let mut q = crate::db::pg_query(&sql);
     if let Some(ref e) = eid {
         q = q.bind(e);
+    }
+    if !session.is_admin() {
+        q = q.bind(user.id).bind(user.id);
     }
     let today = Utc::now().date_naive();
     let events: Vec<serde_json::Value> = q

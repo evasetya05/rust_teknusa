@@ -339,8 +339,16 @@ pub fn build_sidebar_menu(
             title: "Leads".to_string(),
             icon: "fas fa-user-plus".to_string(),
             url: "/leads/".to_string(),
-            active: path.contains("leads") && !path.contains("leads/calendar"),
+            active: path.contains("leads") && !path.contains("leads/calendar") && !path.contains("leads/batches"),
             indent: false,
+            class: String::new(),
+        });
+        app_items.push(SidebarItem {
+            title: "Batch Leads".to_string(),
+            icon: "fas fa-layer-group".to_string(),
+            url: "/leads/batches/".to_string(),
+            active: path.contains("leads/batches"),
+            indent: true,
             class: String::new(),
         });
         app_items.push(SidebarItem {

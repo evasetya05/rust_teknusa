@@ -352,20 +352,57 @@ pub async fn profitabilitas_view(
     let mut total_aset = 0.0_f64;
     let mut total_modal = 0.0_f64;
 
+    let mut pendapatan_accounts = Vec::new();
+    let mut hpp_accounts = Vec::new();
+    let mut biaya_accounts = Vec::new();
+    let mut aset_accounts = Vec::new();
+    let mut modal_accounts = Vec::new();
+
     for acc in accounts {
         let (d, c) =
             sum_account_dc(&state, acc.id, eid.as_deref(), mode, &period, &year, false).await;
-        let saldo = if matches!(acc.account_type.as_str(), "ASSET" | "EXPENSES" | "COGS") {
-            (d - c) as f64
+        let bal = if matches!(acc.account_type.as_str(), "ASSET" | "EXPENSES" | "COGS") {
+            d - c
         } else {
-            (c - d) as f64
+            c - d
         };
+        let saldo = bal as f64;
+        let code = if !acc.coa.is_empty() && acc.coa != "Default CoA" {
+            acc.coa.as_str()
+        } else {
+            acc.account_name.split(':').next().unwrap_or("").trim()
+        };
+        let detail_item = serde_json::json!({
+            "id": acc.id,
+            "coa": code,
+            "name": acc.account_name,
+            "account_type": acc.account_type,
+            "balance_type": acc.balance_type,
+            "debit": d,
+            "credit": c,
+            "balance_num": bal,
+        });
         match acc.account_type.as_str() {
-            "INCOME" => total_pendapatan += saldo,
-            "COGS" => total_hpp += saldo,
-            "EXPENSES" => total_biaya += saldo,
-            "ASSET" => total_aset += saldo,
-            "CAPITAL" => total_modal += saldo,
+            "INCOME" => {
+                total_pendapatan += saldo;
+                pendapatan_accounts.push(detail_item);
+            }
+            "COGS" => {
+                total_hpp += saldo;
+                hpp_accounts.push(detail_item);
+            }
+            "EXPENSES" => {
+                total_biaya += saldo;
+                biaya_accounts.push(detail_item);
+            }
+            "ASSET" => {
+                total_aset += saldo;
+                aset_accounts.push(detail_item);
+            }
+            "CAPITAL" => {
+                total_modal += saldo;
+                modal_accounts.push(detail_item);
+            }
             _ => {}
         }
     }
@@ -373,11 +410,67 @@ pub async fn profitabilitas_view(
     let laba_kotor = total_pendapatan - total_hpp;
     let laba_bersih = laba_kotor - total_biaya;
 
+    let net_profit_components = vec![
+        ratio_component("Pendapatan (INCOME)", "+", total_pendapatan, &pendapatan_accounts),
+        ratio_component("HPP / COGS (COGS)", "-", total_hpp, &hpp_accounts),
+        ratio_component("Biaya Operasional (EXPENSES)", "-", total_biaya, &biaya_accounts),
+    ];
+    let gross_profit_components = vec![
+        ratio_component("Pendapatan (INCOME)", "+", total_pendapatan, &pendapatan_accounts),
+        ratio_component("HPP / COGS (COGS)", "-", total_hpp, &hpp_accounts),
+    ];
+    let revenue_components = vec![ratio_component(
+        "Pendapatan (INCOME)",
+        "+",
+        total_pendapatan,
+        &pendapatan_accounts,
+    )];
+
     let ratios = vec![
-        ratio_entry("Return on Assets (ROA)", "Laba Bersih / Total Aset", laba_bersih, total_aset),
-        ratio_entry("Return on Equity (ROE)", "Laba Bersih / Total Modal", laba_bersih, total_modal),
-        ratio_entry("Net Profit Margin (NPM)", "Laba Bersih / Pendapatan", laba_bersih, total_pendapatan),
-        ratio_entry("Gross Profit Margin (GPM)", "Laba Kotor / Pendapatan", laba_kotor, total_pendapatan),
+        ratio_with_breakdown(
+            "roa",
+            "Return on Assets (ROA)",
+            "Laba Bersih / Total Aset",
+            laba_bersih,
+            total_aset,
+            "Laba Bersih",
+            net_profit_components.clone(),
+            "Total Aset",
+            vec![ratio_component("Aset (ASSET)", "+", total_aset, &aset_accounts)],
+        ),
+        ratio_with_breakdown(
+            "roe",
+            "Return on Equity (ROE)",
+            "Laba Bersih / Total Modal",
+            laba_bersih,
+            total_modal,
+            "Laba Bersih",
+            net_profit_components.clone(),
+            "Total Modal",
+            vec![ratio_component("Modal (CAPITAL)", "+", total_modal, &modal_accounts)],
+        ),
+        ratio_with_breakdown(
+            "npm",
+            "Net Profit Margin (NPM)",
+            "Laba Bersih / Pendapatan",
+            laba_bersih,
+            total_pendapatan,
+            "Laba Bersih",
+            net_profit_components,
+            "Total Pendapatan",
+            revenue_components.clone(),
+        ),
+        ratio_with_breakdown(
+            "gpm",
+            "Gross Profit Margin (GPM)",
+            "Laba Kotor / Pendapatan",
+            laba_kotor,
+            total_pendapatan,
+            "Laba Kotor",
+            gross_profit_components,
+            "Total Pendapatan",
+            revenue_components,
+        ),
     ];
 
     let mut ctx = Context::new();
@@ -394,13 +487,44 @@ pub async fn profitabilitas_view(
     render_page(&state, &session, "ledger/profitabilitas.html", ctx)
 }
 
-fn ratio_entry(nama: &str, rumus: &str, num: f64, den: f64) -> serde_json::Value {
+fn ratio_component(
+    label: &str,
+    sign: &str,
+    subtotal: f64,
+    accounts: &[serde_json::Value],
+) -> serde_json::Value {
+    serde_json::json!({
+        "label": label,
+        "sign": sign,
+        "subtotal": subtotal,
+        "accounts": accounts,
+    })
+}
+
+fn ratio_with_breakdown(
+    key: &str,
+    nama: &str,
+    rumus: &str,
+    num: f64,
+    den: f64,
+    num_label: &str,
+    num_components: Vec<serde_json::Value>,
+    den_label: &str,
+    den_components: Vec<serde_json::Value>,
+) -> serde_json::Value {
     let hasil = if den != 0.0 { num / den } else { 0.0 };
     serde_json::json!({
+        "key": key,
         "nama": nama,
         "rumus": rumus,
         "hasil": format!("{:.2}", hasil),
         "detail": format!("➡️ {:.2} / {:.2} = {:.2}", num, den, hasil),
+        "num_label": num_label,
+        "num_value": num,
+        "num_components": num_components,
+        "den_label": den_label,
+        "den_value": den,
+        "den_components": den_components,
     })
 }
 
@@ -490,6 +614,69 @@ pub async fn solvabilitas_view(
     let rasio_utang_modal = if ekuitas != 0.0 { kewajiban_lancar / ekuitas } else { 0.0 };
     let rasio_ekuitas_aset = if aset_lancar != 0.0 { ekuitas / aset_lancar } else { 0.0 };
 
+    let aset_comp = ratio_component("Aset (Prefix 1)", "+", aset_lancar, &aset_lancar_detail);
+    let kewajiban_comp = ratio_component("Kewajiban (Prefix 2)", "+", kewajiban_lancar, &kewajiban_detail);
+    let ekuitas_comp = ratio_component("Ekuitas (Prefix 3)", "+", ekuitas, &ekuitas_detail);
+    let persediaan_comp = ratio_component("Persediaan (Prefix 1200)", "-", persediaan, &persediaan_detail);
+
+    let ratios = vec![
+        ratio_with_breakdown(
+            "current_ratio",
+            "Current Ratio",
+            "Aset Lancar / Kewajiban Lancar",
+            aset_lancar,
+            kewajiban_lancar,
+            "Aset Lancar (Prefix 1)",
+            vec![aset_comp.clone()],
+            "Kewajiban Lancar (Prefix 2)",
+            vec![kewajiban_comp.clone()],
+        ),
+        ratio_with_breakdown(
+            "quick_ratio",
+            "Quick Ratio",
+            "(Aset Lancar - Persediaan) / Kewajiban Lancar",
+            aset_lancar - persediaan,
+            kewajiban_lancar,
+            "Aset Lancar - Persediaan",
+            vec![aset_comp.clone(), persediaan_comp],
+            "Kewajiban Lancar (Prefix 2)",
+            vec![kewajiban_comp.clone()],
+        ),
+        ratio_with_breakdown(
+            "debt_to_asset",
+            "Debt to Asset",
+            "Kewajiban / Total Aset",
+            kewajiban_lancar,
+            aset_lancar,
+            "Kewajiban (Prefix 2)",
+            vec![kewajiban_comp.clone()],
+            "Total Aset (Prefix 1)",
+            vec![aset_comp.clone()],
+        ),
+        ratio_with_breakdown(
+            "debt_to_equity",
+            "Debt to Equity",
+            "Kewajiban / Ekuitas",
+            kewajiban_lancar,
+            ekuitas,
+            "Kewajiban (Prefix 2)",
+            vec![kewajiban_comp],
+            "Ekuitas (Prefix 3)",
+            vec![ekuitas_comp.clone()],
+        ),
+        ratio_with_breakdown(
+            "equity_to_asset",
+            "Equity to Asset",
+            "Ekuitas / Total Aset",
+            ekuitas,
+            aset_lancar,
+            "Ekuitas (Prefix 3)",
+            vec![ekuitas_comp],
+            "Total Aset (Prefix 1)",
+            vec![aset_comp],
+        ),
+    ];
+
     ctx.insert("mode", mode);
     ctx.insert("periods", &closed_periods);
     ctx.insert("period", &selected_period);
@@ -503,10 +690,15 @@ pub async fn solvabilitas_view(
     ctx.insert("kewajiban_lancar", &format!("{:.2}", kewajiban_lancar));
     ctx.insert("persediaan", &format!("{:.2}", persediaan));
     ctx.insert("ekuitas", &format!("{:.2}", ekuitas));
+    ctx.insert("aset_lancar_num", &aset_lancar);
+    ctx.insert("kewajiban_lancar_num", &kewajiban_lancar);
+    ctx.insert("persediaan_num", &persediaan);
+    ctx.insert("ekuitas_num", &ekuitas);
     ctx.insert("aset_lancar_detail", &aset_lancar_detail);
     ctx.insert("kewajiban_detail", &kewajiban_detail);
     ctx.insert("persediaan_detail", &persediaan_detail);
     ctx.insert("ekuitas_detail", &ekuitas_detail);
+    ctx.insert("ratios", &ratios);
     render_page(&state, &session, "ledger/solvabilitas.html", ctx)
 }
 

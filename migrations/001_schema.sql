@@ -29,9 +29,30 @@ CREATE TABLE IF NOT EXISTS entity_entity (
     CONSTRAINT entity_entity_parent_fk FOREIGN KEY (parent_id) REFERENCES entity_entity (id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS leads_batch (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    name varchar(200) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by_id INTEGER DEFAULT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT leads_batch_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE SET NULL,
+    CONSTRAINT leads_batch_user_fk FOREIGN KEY (created_by_id) REFERENCES auth_user (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS leads_batch_users (
+    id BIGSERIAL PRIMARY KEY,
+    batch_id BIGINT NOT NULL,
+    user_id INTEGER NOT NULL,
+    CONSTRAINT leads_batch_users_uniq UNIQUE (batch_id, user_id),
+    CONSTRAINT leads_bu_batch_fk FOREIGN KEY (batch_id) REFERENCES leads_batch (id) ON DELETE CASCADE,
+    CONSTRAINT leads_bu_user_fk FOREIGN KEY (user_id) REFERENCES auth_user (id) ON DELETE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS leads_lead (
     id BIGSERIAL PRIMARY KEY,
     entity_id char(32) DEFAULT NULL,
+    batch_id BIGINT DEFAULT NULL,
     name varchar(200) NOT NULL,
     email varchar(254) DEFAULT NULL,
     phone varchar(20) DEFAULT NULL,
@@ -47,11 +68,13 @@ CREATE TABLE IF NOT EXISTS leads_lead (
     status varchar(20) NOT NULL DEFAULT 'new',
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT leads_lead_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE SET NULL,
+    CONSTRAINT leads_lead_batch_fk FOREIGN KEY (batch_id) REFERENCES leads_batch (id) ON DELETE SET NULL,
     CONSTRAINT leads_lead_user_fk FOREIGN KEY (assigned_to_id) REFERENCES auth_user (id) ON DELETE SET NULL
 );
 
 ALTER TABLE leads_lead ADD COLUMN IF NOT EXISTS follow_up_completed BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE leads_lead ADD COLUMN IF NOT EXISTS follow_up_completed_at TIMESTAMP(6) DEFAULT NULL;
+ALTER TABLE leads_lead ADD COLUMN IF NOT EXISTS batch_id BIGINT DEFAULT NULL;
 
 CREATE TABLE IF NOT EXISTS leads_interaction (
     id BIGSERIAL PRIMARY KEY,

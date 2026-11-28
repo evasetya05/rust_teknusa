@@ -54,6 +54,8 @@ pub struct LeadView {
     pub id: i64,
     pub entity_id: Option<String>,
     pub entity_name: String,
+    pub batch_id: Option<i64>,
+    pub batch_name: String,
     pub name: String,
     pub email: String,
     pub phone: String,
@@ -79,6 +81,19 @@ pub struct LeadView {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct BatchView {
+    pub id: i64,
+    pub entity_id: Option<String>,
+    pub entity_name: String,
+    pub name: String,
+    pub description: String,
+    pub lead_count: i64,
+    pub users_count: i64,
+    pub allowed_users: Vec<String>,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct InteractionView {
     pub id: i64,
     pub lead_id: i64,
@@ -90,6 +105,12 @@ pub struct InteractionView {
 #[derive(Deserialize)]
 pub struct LeadListQuery {
     pub lead_source: Option<String>,
+    pub batch_id: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct LeadCreateQuery {
+    pub batch_id: Option<i64>,
 }
 
 #[derive(Deserialize)]

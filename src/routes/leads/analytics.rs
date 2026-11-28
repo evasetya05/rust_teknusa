@@ -114,12 +114,13 @@ pub(crate) fn compute_lead_stats(leads: &[LeadView]) -> LeadStats {
 }
 
 pub async fn lead_analysis(State(state): State<AppState>, session: SessionContext) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
 
     let eid = session.entity_filter_id();
-    let leads = query_leads(&state, eid.as_deref(), None).await;
+    let leads = query_leads(&state, eid.as_deref(), None, None, session.is_admin(), user.id).await;
     let stats = compute_lead_stats(&leads);
 
     let mut int_sql = String::from(
@@ -131,11 +132,19 @@ pub async fn lead_analysis(State(state): State<AppState>, session: SessionContex
     if eid.is_some() {
         int_sql.push_str(" AND l.entity_id = ?");
     }
+    if !session.is_admin() {
+        int_sql.push_str(
+            " AND (l.assigned_to_id = ? OR l.batch_id IN (SELECT batch_id FROM leads_batch_users WHERE user_id = ?))",
+        );
+    }
     int_sql.push_str(" ORDER BY i.created_at DESC LIMIT 8");
 
     let mut q = crate::db::pg_query(&int_sql);
     if let Some(ref e) = eid {
         q = q.bind(e);
+    }
+    if !session.is_admin() {
+        q = q.bind(user.id).bind(user.id);
     }
     let recent_interactions: Vec<InteractionView> = q
         .fetch_all(&state.db)
@@ -165,12 +174,13 @@ pub async fn lead_analysis(State(state): State<AppState>, session: SessionContex
 }
 
 pub async fn lead_graphic(State(state): State<AppState>, session: SessionContext) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
 
     let eid = session.entity_filter_id();
-    let leads = query_leads(&state, eid.as_deref(), None).await;
+    let leads = query_leads(&state, eid.as_deref(), None, None, session.is_admin(), user.id).await;
     let stats = compute_lead_stats(&leads);
 
     let today = Utc::now().date_naive();

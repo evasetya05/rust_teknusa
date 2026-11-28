@@ -29,6 +29,7 @@
             <th>Akses Aplikasi (App)</th>
             <th>Akses Perusahaan (Entity)</th>
             <th>Kanban Task</th>
+            <th>Batch Lead</th>
             <th>Status</th>
             <th class="pe-3 text-end">Aksi</th>
           </tr>
@@ -81,6 +82,13 @@
               {% endif %}
             </td>
             <td>
+              {% if u.is_admin %}
+                <span class="badge bg-success bg-opacity-10 text-success border">Semua Batch</span>
+              {% else %}
+                <span class="badge bg-secondary rounded-pill">{{ row.lead_batches_count }} Batch</span>
+              {% endif %}
+            </td>
+            <td>
               {% if u.is_active %}
                 <span class="badge bg-success">Aktif</span>
               {% else %}
@@ -95,7 +103,7 @@
           </tr>
           {% else %}
           <tr>
-            <td colspan="8" class="text-center py-4 text-muted">Belum ada data user.</td>
+            <td colspan="9" class="text-center py-4 text-muted">Belum ada data user.</td>
           </tr>
           {% endfor %}
         </tbody>
