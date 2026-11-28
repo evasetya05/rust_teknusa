@@ -67,6 +67,7 @@ pub fn build_router() -> Router<AppState> {
         )
         .route("/leads/batches/:pk/delete/", post(leads::batch_delete_post))
         .route("/leads/lead/:pk/", get(leads::lead_detail_get).post(leads::lead_detail_post))
+        .route("/leads/lead/:pk/batch/", post(leads::lead_assign_batch_post))
         .route(
             "/leads/lead/:pk/follow-up/toggle/",
             post(leads::lead_follow_up_toggle_post),
@@ -133,6 +134,7 @@ pub fn build_router() -> Router<AppState> {
         )
         .route("/ledger/profitabilitas/profitabilitas/", get(ledger::profitabilitas_view))
         .route("/ledger/solvabilitas/solvabilitas/", get(ledger::solvabilitas_view))
+        .route("/ledger/ratio/transactions/", get(ledger::ratio_transactions_api))
         .route("/ledger/report/dimension-analysis/", get(ledger::dimension_report))
         .route(
             "/ledger/report/report/dimension-analysis/",

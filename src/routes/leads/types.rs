@@ -116,6 +116,8 @@ pub struct LeadCreateQuery {
 #[derive(Deserialize)]
 pub struct LeadDetailPost {
     #[serde(default)]
+    pub batch_id: String,
+    #[serde(default)]
     pub status: String,
     #[serde(default)]
     pub note: String,
@@ -123,6 +125,12 @@ pub struct LeadDetailPost {
     pub next_follow_up: String,
     #[serde(default)]
     pub follow_up_completed: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct LeadAssignBatchPost {
+    #[serde(default)]
+    pub batch_id: String,
 }
 
 pub(crate) fn choice_options(items: &[(&str, &str)]) -> Vec<OptionItem> {

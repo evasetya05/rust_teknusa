@@ -10,6 +10,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY Cargo.toml Cargo.lock* ./
+COPY build.rs ./
+COPY templates ./templates
 COPY migrations ./migrations
 COPY src ./src
 

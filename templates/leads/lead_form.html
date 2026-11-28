@@ -25,13 +25,21 @@
           </select>
         </div>
         <div class="col-md-6">
-          <label class="form-label small fw-bold">Batch Lead</label>
-          <select name="batch_id" class="form-select">
-            <option value="">-- Tanpa Batch --</option>
+          <label class="form-label small fw-bold">Group Batch{% if batches | length > 0 %} *{% endif %}</label>
+          <select name="batch_id" class="form-select" {% if batches | length > 0 %}required{% endif %}>
+            <option value="">-- Pilih Group Batch --</option>
             {% for b in batches %}
-            <option value="{{ b.id }}" {% if lead and lead.batch_id and lead.batch_id == b.id %}selected{% elif default_batch_id is defined and default_batch_id and default_batch_id == b.id %}selected{% endif %}>{{ b.name }}</option>
+            <option value="{{ b.id }}" {% if lead and lead.batch_id and lead.batch_id == b.id %}selected{% elif selected_batch_id is defined and selected_batch_id and selected_batch_id == b.id %}selected{% endif %}>{{ b.name }} ({{ b.entity_name }})</option>
             {% endfor %}
           </select>
+          {% if batches | length == 0 %}
+          <div class="form-text">
+            Belum ada Group Batch.
+            {% if user.is_admin %}
+            <a href="/leads/batches/create/" class="text-decoration-none">Buat Group Batch baru</a>
+            {% endif %}
+          </div>
+          {% endif %}
         </div>
         <div class="col-md-6">
           <label class="form-label small fw-bold">Email</label>

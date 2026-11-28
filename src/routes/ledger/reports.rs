@@ -1,16 +1,20 @@
 use axum::extract::{Query, State};
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
 use chrono::{Datelike, NaiveDate, Utc};
 use sqlx::Row;
 use tera::Context;
 
+use crate::agent::rules::format_comma_i64;
 use crate::auth::{render_page, SessionContext};
 use crate::state::AppState;
 use super::repository::{
-    balance_by_prefix, calculate_account_balance, fetch_accounts, fetch_closing_periods,
-    fetch_posted_items_for_account, get_or_create_open_period, sum_account_dc,
+    account_coa_code, balance_by_prefix, calculate_account_balance, fetch_accounts,
+    fetch_closing_periods, fetch_posted_items_for_account, fetch_ratio_transactions_for_accounts,
+    get_or_create_open_period, sum_account_dc,
 };
-use super::types::ModeFilterQuery;
+use super::types::{AccountView, ModeFilterQuery, RatioTransactionsQuery};
 
 pub async fn ledger_report(
     State(state): State<AppState>,
@@ -513,19 +517,294 @@ fn ratio_with_breakdown(
     den_components: Vec<serde_json::Value>,
 ) -> serde_json::Value {
     let hasil = if den != 0.0 { num / den } else { 0.0 };
+    let num_rounded = num.round() as i64;
+    let den_rounded = den.round() as i64;
+    let num_formatted = format_comma_i64(num_rounded);
+    let den_formatted = format_comma_i64(den_rounded);
     serde_json::json!({
         "key": key,
         "nama": nama,
         "rumus": rumus,
         "hasil": format!("{:.2}", hasil),
-        "detail": format!("➡️ {:.2} / {:.2} = {:.2}", num, den, hasil),
+        "detail": format!("➡️ Rp {} / Rp {} = {:.2}", num_formatted, den_formatted, hasil),
         "num_label": num_label,
         "num_value": num,
+        "num_formatted": num_formatted,
         "num_components": num_components,
         "den_label": den_label,
         "den_value": den,
+        "den_formatted": den_formatted,
         "den_components": den_components,
     })
+}
+
+async fn build_tx_component(
+    state: &AppState,
+    label: &str,
+    sign: &str,
+    accounts: &[AccountView],
+    eid: Option<&str>,
+    mode: &str,
+    period: &str,
+    year: &str,
+    use_balance_type: bool,
+) -> serde_json::Value {
+    let txs = fetch_ratio_transactions_for_accounts(
+        state,
+        accounts,
+        eid,
+        mode,
+        period,
+        year,
+        use_balance_type,
+    )
+    .await;
+    let subtotal: i64 = txs.iter().map(|t| t.amount).sum();
+    let tx_count = txs.len();
+    serde_json::json!({
+        "label": label,
+        "sign": sign,
+        "subtotal": subtotal,
+        "tx_count": tx_count,
+        "transactions": txs,
+    })
+}
+
+fn sum_component_totals(components: &[serde_json::Value]) -> i64 {
+    components
+        .iter()
+        .map(|c| {
+            let sub = c.get("subtotal").and_then(|v| v.as_i64()).unwrap_or(0);
+            if c.get("sign").and_then(|v| v.as_str()) == Some("-") {
+                -sub
+            } else {
+                sub
+            }
+        })
+        .sum()
+}
+
+pub async fn ratio_transactions_api(
+    State(state): State<AppState>,
+    session: SessionContext,
+    Query(q): Query<RatioTransactionsQuery>,
+) -> Response {
+    if session.user.is_none() {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "Unauthorized" })),
+        )
+            .into_response();
+    }
+
+    let eid = session.entity_filter_id();
+    let mode = if q.mode == "year" { "year" } else { "period" };
+    let period = q.period.trim();
+    let year = q.year.trim();
+
+    let (num_components, den_components) = if q.source == "solvabilitas" {
+        let accounts = fetch_accounts(&state, eid.as_deref(), false).await;
+        let filter_prefix = |prefix: &str| -> Vec<AccountView> {
+            accounts
+                .iter()
+                .filter(|a| account_coa_code(a).starts_with(prefix))
+                .cloned()
+                .collect()
+        };
+        let aset_acc = filter_prefix("1");
+        let kewajiban_acc = filter_prefix("2");
+        let ekuitas_acc = filter_prefix("3");
+        let persediaan_acc = filter_prefix("1200");
+
+        let aset_comp = build_tx_component(
+            &state,
+            "Aset (Prefix 1)",
+            "+",
+            &aset_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            true,
+        )
+        .await;
+        let kewajiban_comp = build_tx_component(
+            &state,
+            "Kewajiban (Prefix 2)",
+            "+",
+            &kewajiban_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            true,
+        )
+        .await;
+        let ekuitas_comp = build_tx_component(
+            &state,
+            "Ekuitas (Prefix 3)",
+            "+",
+            &ekuitas_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            true,
+        )
+        .await;
+        let persediaan_comp = build_tx_component(
+            &state,
+            "Persediaan (Prefix 1200)",
+            "-",
+            &persediaan_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            true,
+        )
+        .await;
+
+        match q.ratio.as_str() {
+            "current_ratio" => (vec![aset_comp], vec![kewajiban_comp]),
+            "quick_ratio" => (vec![aset_comp, persediaan_comp], vec![kewajiban_comp]),
+            "debt_to_asset" => (vec![kewajiban_comp], vec![aset_comp]),
+            "debt_to_equity" => (vec![kewajiban_comp], vec![ekuitas_comp]),
+            "equity_to_asset" => (vec![ekuitas_comp], vec![aset_comp]),
+            "aset" => (vec![aset_comp], Vec::new()),
+            "persediaan" => (
+                vec![
+                    build_tx_component(
+                        &state,
+                        "Persediaan (Prefix 1200)",
+                        "+",
+                        &persediaan_acc,
+                        eid.as_deref(),
+                        mode,
+                        period,
+                        year,
+                        true,
+                    )
+                    .await,
+                ],
+                Vec::new(),
+            ),
+            "kewajiban" => (vec![kewajiban_comp], Vec::new()),
+            "ekuitas" => (vec![ekuitas_comp], Vec::new()),
+            _ => (Vec::new(), Vec::new()),
+        }
+    } else {
+        let accounts = fetch_accounts(&state, eid.as_deref(), true).await;
+        let filter_type = |t: &str| -> Vec<AccountView> {
+            accounts
+                .iter()
+                .filter(|a| a.account_type == t)
+                .cloned()
+                .collect()
+        };
+        let income_acc = filter_type("INCOME");
+        let cogs_acc = filter_type("COGS");
+        let expenses_acc = filter_type("EXPENSES");
+        let asset_acc = filter_type("ASSET");
+        let capital_acc = filter_type("CAPITAL");
+
+        let income_comp = build_tx_component(
+            &state,
+            "Pendapatan (INCOME)",
+            "+",
+            &income_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            false,
+        )
+        .await;
+        let cogs_comp = build_tx_component(
+            &state,
+            "HPP / COGS (COGS)",
+            "-",
+            &cogs_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            false,
+        )
+        .await;
+        let expenses_comp = build_tx_component(
+            &state,
+            "Biaya Operasional (EXPENSES)",
+            "-",
+            &expenses_acc,
+            eid.as_deref(),
+            mode,
+            period,
+            year,
+            false,
+        )
+        .await;
+
+        match q.ratio.as_str() {
+            "roa" => {
+                let aset_comp = build_tx_component(
+                    &state,
+                    "Aset (ASSET)",
+                    "+",
+                    &asset_acc,
+                    eid.as_deref(),
+                    mode,
+                    period,
+                    year,
+                    false,
+                )
+                .await;
+                (vec![income_comp, cogs_comp, expenses_comp], vec![aset_comp])
+            }
+            "roe" => {
+                let modal_comp = build_tx_component(
+                    &state,
+                    "Modal (CAPITAL)",
+                    "+",
+                    &capital_acc,
+                    eid.as_deref(),
+                    mode,
+                    period,
+                    year,
+                    false,
+                )
+                .await;
+                (vec![income_comp, cogs_comp, expenses_comp], vec![modal_comp])
+            }
+            "npm" => (
+                vec![income_comp.clone(), cogs_comp, expenses_comp],
+                vec![income_comp],
+            ),
+            "gpm" => (
+                vec![income_comp.clone(), cogs_comp],
+                vec![income_comp],
+            ),
+            _ => (Vec::new(), Vec::new()),
+        }
+    };
+
+    let num_total = sum_component_totals(&num_components);
+    let den_total = sum_component_totals(&den_components);
+    let hasil = if den_total != 0 {
+        num_total as f64 / den_total as f64
+    } else {
+        0.0
+    };
+
+    Json(serde_json::json!({
+        "ratio": q.ratio,
+        "num_total": num_total,
+        "den_total": den_total,
+        "hasil": format!("{:.2}", hasil),
+        "num_components": num_components,
+        "den_components": den_components,
+    }))
+    .into_response()
 }
 
 pub async fn solvabilitas_view(
@@ -677,6 +956,37 @@ pub async fn solvabilitas_view(
         ),
     ];
 
+    let summary_groups = vec![
+        serde_json::json!({
+            "key": "aset",
+            "title": "Aset",
+            "prefix": "Prefix 1",
+            "total": aset_lancar,
+            "accounts": &aset_lancar_detail,
+        }),
+        serde_json::json!({
+            "key": "persediaan",
+            "title": "Persediaan",
+            "prefix": "Prefix 1200",
+            "total": persediaan,
+            "accounts": &persediaan_detail,
+        }),
+        serde_json::json!({
+            "key": "kewajiban",
+            "title": "Kewajiban",
+            "prefix": "Prefix 2",
+            "total": kewajiban_lancar,
+            "accounts": &kewajiban_detail,
+        }),
+        serde_json::json!({
+            "key": "ekuitas",
+            "title": "Ekuitas",
+            "prefix": "Prefix 3",
+            "total": ekuitas,
+            "accounts": &ekuitas_detail,
+        }),
+    ];
+
     ctx.insert("mode", mode);
     ctx.insert("periods", &closed_periods);
     ctx.insert("period", &selected_period);
@@ -686,10 +996,13 @@ pub async fn solvabilitas_view(
     ctx.insert("rasio_utang_aset", &format!("{:.2}", rasio_utang_aset));
     ctx.insert("rasio_utang_modal", &format!("{:.2}", rasio_utang_modal));
     ctx.insert("rasio_ekuitas_aset", &format!("{:.2}", rasio_ekuitas_aset));
-    ctx.insert("aset_lancar", &format!("{:.2}", aset_lancar));
-    ctx.insert("kewajiban_lancar", &format!("{:.2}", kewajiban_lancar));
-    ctx.insert("persediaan", &format!("{:.2}", persediaan));
-    ctx.insert("ekuitas", &format!("{:.2}", ekuitas));
+    ctx.insert("aset_lancar", &format_comma_i64(aset_lancar.round() as i64));
+    ctx.insert(
+        "kewajiban_lancar",
+        &format_comma_i64(kewajiban_lancar.round() as i64),
+    );
+    ctx.insert("persediaan", &format_comma_i64(persediaan.round() as i64));
+    ctx.insert("ekuitas", &format_comma_i64(ekuitas.round() as i64));
     ctx.insert("aset_lancar_num", &aset_lancar);
     ctx.insert("kewajiban_lancar_num", &kewajiban_lancar);
     ctx.insert("persediaan_num", &persediaan);
@@ -698,6 +1011,7 @@ pub async fn solvabilitas_view(
     ctx.insert("kewajiban_detail", &kewajiban_detail);
     ctx.insert("persediaan_detail", &persediaan_detail);
     ctx.insert("ekuitas_detail", &ekuitas_detail);
+    ctx.insert("summary_groups", &summary_groups);
     ctx.insert("ratios", &ratios);
     render_page(&state, &session, "ledger/solvabilitas.html", ctx)
 }

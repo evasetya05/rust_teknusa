@@ -4,9 +4,10 @@ use chrono::{NaiveDate, NaiveDateTime, Utc};
 use sqlx::Row;
 use tera::Context;
 
+use crate::agent::rules::format_comma_i64;
 use crate::state::AppState;
 use super::types::{
-    opt_i64, AccountView, ClosingPeriodView, DimensionItemView, JournalItemView,
+    opt_i64, AccountView, ClosingPeriodView, DimensionItemView, JournalItemView, RatioTxView,
 };
 
 pub(crate) async fn fetch_accounts(
@@ -442,11 +443,7 @@ pub(crate) async fn balance_by_prefix(
     let mut total = 0.0_f64;
     let mut detail = Vec::new();
     for acc in accounts {
-        let code = if !acc.coa.is_empty() && acc.coa != "Default CoA" {
-            acc.coa.as_str()
-        } else {
-            acc.account_name.split(':').next().unwrap_or("").trim()
-        };
+        let code = account_coa_code(acc);
         if !prefixes.iter().any(|p| code.starts_with(p)) {
             continue;
         }
@@ -466,10 +463,107 @@ pub(crate) async fn balance_by_prefix(
             "balance_type": acc.balance_type,
             "debit": d,
             "credit": c,
-            "balance": format!("{:.2}", bal_f),
+            "balance": format_comma_i64(bal),
             "balance_num": bal,
         }));
     }
     (total, detail)
+}
+
+pub(crate) fn account_coa_code(acc: &AccountView) -> &str {
+    if !acc.coa.is_empty() && acc.coa != "Default CoA" {
+        acc.coa.as_str()
+    } else {
+        acc.account_name.split(':').next().unwrap_or("").trim()
+    }
+}
+
+pub(crate) async fn fetch_ratio_transactions_for_accounts(
+    state: &AppState,
+    accounts: &[AccountView],
+    eid: Option<&str>,
+    mode: &str,
+    period: &str,
+    year: &str,
+    use_balance_type: bool,
+) -> Vec<RatioTxView> {
+    if accounts.is_empty() {
+        return Vec::new();
+    }
+
+    let account_map: HashMap<i64, &AccountView> = accounts.iter().map(|a| (a.id, a)).collect();
+    let account_ids: Vec<i64> = accounts.iter().map(|a| a.id).collect();
+
+    let mut sql = String::from(
+        "SELECT je.id AS journal_id, je.date, COALESCE(je.period, '') AS period,
+                je.description, COALESCE(ji.note, '') AS note, je.is_posted,
+                ji.account_id, ji.debit, ji.credit
+         FROM ledger_journalitem ji
+         JOIN ledger_journalentry je ON je.id = ji.journal_entry_id
+         WHERE ji.account_id = ANY(?)",
+    );
+    if eid.is_some() {
+        sql.push_str(" AND je.entity_id = ?");
+    }
+    let parsed_year = if mode == "year" {
+        year.parse::<i32>().ok()
+    } else {
+        None
+    };
+    if parsed_year.is_some() {
+        sql.push_str(" AND EXTRACT(YEAR FROM je.date)::INTEGER = ?");
+    } else if mode != "year" && !period.is_empty() {
+        sql.push_str(" AND je.period = ?");
+    }
+    sql.push_str(" ORDER BY je.date DESC, je.id DESC, ji.id ASC");
+
+    let mut q = crate::db::pg_query(&sql).bind(account_ids);
+    if let Some(e) = eid {
+        q = q.bind(e);
+    }
+    if let Some(y) = parsed_year {
+        q = q.bind(y);
+    } else if mode != "year" && !period.is_empty() {
+        q = q.bind(period);
+    }
+
+    q.fetch_all(&state.db)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|r| {
+            let account_id: i64 = r.get("account_id");
+            let acc = account_map.get(&account_id)?;
+            let debit = r.get::<i32, _>("debit") as i64;
+            let credit = r.get::<i32, _>("credit") as i64;
+            let amount = if use_balance_type {
+                if acc.balance_type == "Debit" {
+                    debit - credit
+                } else {
+                    credit - debit
+                }
+            } else if matches!(acc.account_type.as_str(), "ASSET" | "EXPENSES" | "COGS") {
+                debit - credit
+            } else {
+                credit - debit
+            };
+            let dt: NaiveDate = r.get("date");
+            Some(RatioTxView {
+                journal_id: r.get("journal_id"),
+                date: dt.format("%Y-%m-%d").to_string(),
+                period: r.get("period"),
+                description: r.get("description"),
+                note: r.get("note"),
+                is_posted: r.get("is_posted"),
+                account_id,
+                coa: account_coa_code(acc).to_string(),
+                account_name: acc.account_name.clone(),
+                account_type: acc.account_type.clone(),
+                debit,
+                credit,
+                amount,
+            })
+        })
+        .collect()
 }
 

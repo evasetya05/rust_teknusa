@@ -108,7 +108,7 @@ pub(crate) async fn fetch_batches_for_user(
          WHERE 1=1",
     );
     if entity_id.is_some() {
-        sql.push_str(" AND b.entity_id = ?");
+        sql.push_str(" AND (b.entity_id = ? OR b.entity_id IS NULL)");
     }
     if !is_admin {
         sql.push_str(
@@ -153,6 +153,42 @@ pub(crate) async fn fetch_batches_for_user(
         });
     }
     result
+}
+
+pub(crate) async fn user_can_use_batch(
+    state: &AppState,
+    batch_id: i64,
+    is_admin: bool,
+    user_id: i32,
+) -> bool {
+    let row = crate::db::pg_query(
+        "SELECT id, created_by_id FROM leads_batch WHERE id = ? LIMIT 1",
+    )
+    .bind(batch_id)
+    .fetch_optional(&state.db)
+    .await
+    .ok()
+    .flatten();
+
+    let Some(r) = row else {
+        return false;
+    };
+    if is_admin {
+        return true;
+    }
+    let created_by: Option<i32> = r.try_get("created_by_id").ok().flatten();
+    if created_by == Some(user_id) {
+        return true;
+    }
+    let assigned: Option<i64> = crate::db::pg_query_scalar(
+        "SELECT 1::BIGINT FROM leads_batch_users WHERE batch_id = ? AND user_id = ? LIMIT 1",
+    )
+    .bind(batch_id)
+    .bind(user_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+    assigned.is_some()
 }
 
 pub(crate) async fn fetch_one_batch(state: &AppState, pk: i64) -> Option<BatchView> {

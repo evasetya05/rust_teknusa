@@ -20,6 +20,8 @@ use crate::agent::rules::format_comma_i64;
 use crate::config::AppConfig;
 use crate::state::AppState;
 
+include!(concat!(env!("OUT_DIR"), "/embedded_templates.rs"));
+
 fn intcomma_filter(value: &Value, _args: &HashMap<String, Value>) -> tera::Result<Value> {
     let num = match value {
         Value::Number(n) => {
@@ -40,7 +42,18 @@ fn intcomma_filter(value: &Value, _args: &HashMap<String, Value>) -> tera::Resul
 }
 
 fn build_tera() -> anyhow::Result<Tera> {
-    let mut tera = Tera::new("templates/**/*.html")?;
+    let mut tera = match std::env::var("TEMPLATES_DIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+    {
+        Some(dir) => Tera::new(&format!("{}/**/*.html", dir.trim_end_matches('/')))?,
+        None => {
+            let mut t = Tera::default();
+            t.add_raw_templates(EMBEDDED_TEMPLATES.iter().copied())?;
+            t
+        }
+    };
     tera.register_filter("intcomma", intcomma_filter);
     Ok(tera)
 }
@@ -87,7 +100,21 @@ mod tests {
     #[test]
     fn test_tera_templates_parse_cleanly() {
         let tera = build_tera().expect("all Tera templates should parse without syntax errors");
-        assert!(tera.get_template_names().count() > 20);
+        let names: Vec<&str> = tera.get_template_names().collect();
+        assert!(names.len() > 20);
+        for required in [
+            "leads/batch_list.html",
+            "leads/batch_form.html",
+            "dashboard/dashboard.html",
+            "ledger/profitabilitas.html",
+            "ledger/solvabilitas.html",
+        ] {
+            assert!(
+                names.contains(&required),
+                "missing embedded template: {}",
+                required
+            );
+        }
     }
 
     #[test]

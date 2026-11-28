@@ -161,3 +161,34 @@ pub(crate) fn opt_i64(s: Option<&String>) -> Option<i64> {
     s.and_then(|v| v.trim().parse::<i64>().ok())
 }
 
+#[derive(Deserialize)]
+pub struct RatioTransactionsQuery {
+    #[serde(default)]
+    pub source: String,
+    #[serde(default)]
+    pub ratio: String,
+    #[serde(default)]
+    pub mode: String,
+    #[serde(default)]
+    pub period: String,
+    #[serde(default)]
+    pub year: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct RatioTxView {
+    pub journal_id: i64,
+    pub date: String,
+    pub period: String,
+    pub description: String,
+    pub note: String,
+    pub is_posted: bool,
+    pub account_id: i64,
+    pub coa: String,
+    pub account_name: String,
+    pub account_type: String,
+    pub debit: i64,
+    pub credit: i64,
+    pub amount: i64,
+}
+

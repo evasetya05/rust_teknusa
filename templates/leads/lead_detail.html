@@ -4,7 +4,18 @@
 {% block main_content %}
 <div class="d-flex justify-content-between align-items-center pb-2 mb-3 border-bottom">
   <div>
-    <h1 class="h3 mb-0">{{ lead.name }}</h1>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+      <h1 class="h3 mb-0">{{ lead.name }}</h1>
+      {% if lead.batch_name %}
+      <a href="/leads/?batch_id={{ lead.batch_id }}" class="badge bg-primary bg-opacity-10 text-primary border text-decoration-none">
+        <i class="fas fa-layer-group me-1"></i>{{ lead.batch_name }}
+      </a>
+      {% else %}
+      <span class="badge bg-warning bg-opacity-25 text-dark border">
+        <i class="fas fa-exclamation-triangle me-1"></i>Belum masuk Group Batch
+      </span>
+      {% endif %}
+    </div>
     <small class="text-muted">{{ lead.company }} • {{ lead.entity_name }}</small>
   </div>
   <div class="d-flex gap-2">
@@ -19,12 +30,38 @@
       <div class="card-header bg-white fw-bold">Informasi Lead</div>
       <div class="card-body small">
         <dl class="row mb-0">
-          <dt class="col-5 text-muted">Batch Lead</dt>
+          <dt class="col-5 text-muted">Group Batch</dt>
           <dd class="col-7">
             {% if lead.batch_name %}
-            <a href="/leads/?batch_id={{ lead.batch_id }}" class="badge bg-primary bg-opacity-10 text-primary border text-decoration-none"><i class="fas fa-layer-group me-1"></i>{{ lead.batch_name }}</a>
+            <div class="mb-2">
+              <a href="/leads/?batch_id={{ lead.batch_id }}" class="badge bg-primary bg-opacity-10 text-primary border text-decoration-none">
+                <i class="fas fa-layer-group me-1"></i>{{ lead.batch_name }}
+              </a>
+            </div>
             {% else %}
-            <span class="text-muted">-</span>
+            <div class="mb-2">
+              <span class="badge bg-warning bg-opacity-25 text-dark border">
+                <i class="fas fa-exclamation-triangle me-1"></i>Belum terafiliasi batch
+              </span>
+            </div>
+            {% endif %}
+            {% if batches | length > 0 %}
+            <form method="post" action="/leads/lead/{{ lead.id }}/batch/" class="d-flex gap-1 align-items-center">
+              <select name="batch_id" class="form-select form-select-sm" required>
+                <option value="">-- Pilih Group Batch --</option>
+                {% for b in batches %}
+                <option value="{{ b.id }}" {% if lead.batch_id and lead.batch_id == b.id %}selected{% endif %}>{{ b.name }} ({{ b.entity_name }})</option>
+                {% endfor %}
+              </select>
+              <button type="submit" class="btn btn-sm btn-outline-primary text-nowrap">Simpan</button>
+            </form>
+            {% else %}
+            <div class="text-muted" style="font-size: 0.75rem;">
+              Belum ada Group Batch.
+              {% if user.is_admin %}
+              <a href="/leads/batches/create/" class="text-decoration-none">Buat Batch Baru</a>
+              {% endif %}
+            </div>
             {% endif %}
           </dd>
           <dt class="col-5 text-muted">Status</dt><dd class="col-7 fw-bold text-primary">{{ lead.status_label }}</dd>
@@ -77,6 +114,17 @@
       <div class="card-header bg-white fw-bold">Update Status, Follow-Up &amp; Tambah Interaksi</div>
       <div class="card-body">
         <form method="post">
+          {% if batches | length > 0 %}
+          <div class="mb-3">
+            <label class="form-label small fw-bold">Group Batch</label>
+            <select name="batch_id" class="form-select form-select-sm">
+              <option value="">-- Pilih Group Batch --</option>
+              {% for b in batches %}
+              <option value="{{ b.id }}" {% if lead.batch_id and lead.batch_id == b.id %}selected{% endif %}>{{ b.name }} ({{ b.entity_name }})</option>
+              {% endfor %}
+            </select>
+          </div>
+          {% endif %}
           <div class="mb-3">
             <label class="form-label small fw-bold">Status</label>
             <select name="status" class="form-select form-select-sm">
