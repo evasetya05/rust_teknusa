@@ -10,6 +10,10 @@ pub struct BoardView {
     pub name: String,
     pub description: String,
     pub created_at: String,
+    pub created_by_id: Option<i32>,
+    pub users_count: i64,
+    pub allowed_users: Vec<String>,
+    pub can_manage: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -9,7 +9,7 @@ use tera::Context;
 
 use crate::auth::{render_page, SessionContext};
 use crate::state::AppState;
-use super::repository::fetch_boards;
+use super::repository::fetch_boards_for_user;
 use super::types::CalendarQuery;
 
 pub const MAX_VISIBLE_PER_DAY: usize = 4;
@@ -216,7 +216,9 @@ async fn render_calendar_view(
     let (next_y, next_m) = shift_month(year, month, 1);
 
     let eid = session.entity_filter_id();
-    let boards = fetch_boards(state, eid.as_deref()).await;
+    let is_admin = session.is_admin();
+    let uid = session.user.as_ref().map(|u| u.id).unwrap_or(0);
+    let boards = fetch_boards_for_user(state, eid.as_deref(), is_admin, uid).await;
     let selected_board = selected_board_id
         .and_then(|bid| boards.iter().find(|b| b.id == bid).cloned());
 
@@ -230,22 +232,12 @@ async fn render_calendar_view(
     let mut no_date_count = 0i64;
 
     if !scope_ids.is_empty() {
-        let is_admin = session.is_admin();
-        let uid = session.user.as_ref().map(|u| u.id).unwrap_or(0);
-        let user_filter = if is_admin {
-            String::new()
-        } else {
-            format!(
-                " AND (t.created_by_id = {} OR EXISTS (SELECT 1 FROM kanban_task_assignees ka WHERE ka.task_id = t.id AND ka.user_id = {}))",
-                uid, uid
-            )
-        };
         let placeholders = scope_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         let nd_sql = format!(
             "SELECT COUNT(*) FROM kanban_task t
              JOIN kanban_column c ON c.id = t.column_id
-             WHERE c.board_id IN ({}) AND t.completed = 0 AND t.start_date IS NULL AND t.due_date IS NULL{}",
-            placeholders, user_filter
+             WHERE c.board_id IN ({}) AND t.completed = 0 AND t.start_date IS NULL AND t.due_date IS NULL",
+            placeholders
         );
         let mut q_nd = crate::db::pg_query(&nd_sql);
         for id in &scope_ids {
@@ -265,8 +257,8 @@ async fn render_calendar_view(
              WHERE c.board_id IN ({})
                AND NOT (t.start_date IS NULL AND t.due_date IS NULL)
                AND (t.start_date <= ? OR t.start_date IS NULL)
-               AND (t.due_date >= ? OR t.due_date IS NULL){}",
-            placeholders, user_filter
+               AND (t.due_date >= ? OR t.due_date IS NULL)",
+            placeholders
         );
         let mut q_t = crate::db::pg_query(&t_sql);
         for id in &scope_ids {

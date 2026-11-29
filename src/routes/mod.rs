@@ -174,6 +174,10 @@ pub fn build_router() -> Router<AppState> {
         .route("/kanban/", get(kanban::board_list))
         .route("/kanban/calendar/", get(kanban::kanban_calendar))
         .route("/kanban/board/:pk/", get(kanban::board_detail))
+        .route(
+            "/kanban/board/:pk/edit/",
+            get(kanban::board_edit_get).post(kanban::board_edit_post),
+        )
         .route("/kanban/board/:pk/calendar/", get(kanban::board_calendar))
         .route(
             "/kanban/board/add/",

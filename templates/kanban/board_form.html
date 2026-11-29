@@ -1,10 +1,10 @@
 {% extends "dashboard_layout.html" %}
-{% block title %}Create Board - Kanban{% endblock %}
+{% block title %}{% if is_edit %}Edit Board & Akses User{% else %}Create Board{% endif %} - Kanban{% endblock %}
 
 {% block main_content %}
 <div class="d-flex justify-content-between align-items-center pb-2 mb-4 border-bottom">
-  <h1 class="h3 mb-0">Buat Board Kanban Baru</h1>
-  <a href="/kanban/" class="btn btn-outline-secondary btn-sm">← Boards</a>
+  <h1 class="h3 mb-0">{% if is_edit %}Edit Board &amp; Atur Akses User{% else %}Buat Board Kanban Baru{% endif %}</h1>
+  <a href="{% if is_edit %}/kanban/board/{{ board.id }}/{% else %}/kanban/{% endif %}" class="btn btn-outline-secondary btn-sm">← Kembali</a>
 </div>
 <div class="row justify-content-center">
   <div class="col-md-7">
@@ -13,20 +13,21 @@
         <form method="post">
           <div class="mb-3">
             <label class="form-label fw-bold small">Nama Board *</label>
-            <input type="text" name="name" class="form-control" required autofocus>
+            <input type="text" name="name" class="form-control" required autofocus value="{% if is_edit %}{{ board.name }}{% endif %}">
           </div>
           <div class="mb-3">
             <label class="form-label fw-bold small">Deskripsi</label>
-            <textarea name="description" class="form-control" rows="3"></textarea>
+            <textarea name="description" class="form-control" rows="3">{% if is_edit %}{{ board.description }}{% endif %}</textarea>
           </div>
           <div class="mb-3">
             <label class="form-label fw-bold small">
-              <i class="fas fa-user-check text-primary me-1"></i>User yang Bisa Akses Board Kanban Ini
+              <i class="fas fa-user-check text-primary me-1"></i>User yang Bisa Mengakses Board Kanban Ini
             </label>
-            <div class="border rounded p-2 bg-light" style="max-height: 200px; overflow-y: auto;">
+            <div class="border rounded p-2 bg-light" style="max-height: 240px; overflow-y: auto;">
               {% for u in users_list %}
               <div class="form-check py-1 border-bottom">
-                <input class="form-check-input" type="checkbox" name="allowed_users" value="{{ u.id }}" id="bu_{{ u.id }}">
+                <input class="form-check-input" type="checkbox" name="allowed_users" value="{{ u.id }}" id="bu_{{ u.id }}"
+                       {% if is_edit and u.id in selected_users %}checked{% endif %}>
                 <label class="form-check-label small d-flex justify-content-between align-items-center" for="bu_{{ u.id }}">
                   <span><strong>{{ u.name }}</strong> <span class="text-muted">({{ u.username }})</span></span>
                   {% if u.is_admin %}<span class="badge bg-primary" style="font-size:0.65rem;">Admin</span>{% endif %}
@@ -37,11 +38,16 @@
               {% endfor %}
             </div>
             <div class="form-text small">
-              User yang dicentang akan otomatis diberikan akses ke modul Kanban dan perusahaan board ini.
+              User yang dicentang oleh admin board dapat membuka board ini dan melihat serta mengerjakan seluruh task di dalamnya.
             </div>
           </div>
+          {% if not is_edit %}
           <p class="small text-muted">Kolom default (To Do, In Progress, Done) akan dibuat otomatis.</p>
-          <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> Simpan Board</button>
+          {% endif %}
+          <div class="d-flex justify-content-end gap-2">
+            <a href="{% if is_edit %}/kanban/board/{{ board.id }}/{% else %}/kanban/{% endif %}" class="btn btn-light">Batal</a>
+            <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i> {% if is_edit %}Simpan Perubahan{% else %}Simpan Board{% endif %}</button>
+          </div>
         </form>
       </div>
     </div>

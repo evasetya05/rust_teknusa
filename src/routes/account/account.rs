@@ -26,17 +26,16 @@ pub struct UserRowWithAccess {
     pub user: UserView,
     pub apps: Vec<String>,
     pub entities: Vec<String>,
-    pub tasks_count: i64,
+    pub boards_count: i64,
     pub lead_batches_count: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
-pub struct KanbanTaskChoice {
+pub struct KanbanBoardChoice {
     pub id: i64,
-    pub title: String,
-    pub board_name: String,
+    pub name: String,
     pub entity_name: String,
-    pub column_name: String,
+    pub task_count: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -67,28 +66,26 @@ async fn load_all_entities(state: &AppState) -> Vec<Entity> {
     .unwrap_or_default()
 }
 
-async fn load_all_kanban_tasks(state: &AppState) -> Vec<KanbanTaskChoice> {
+async fn load_all_kanban_boards(state: &AppState) -> Vec<KanbanBoardChoice> {
     let rows = crate::db::pg_query(
-        "SELECT t.id, t.title, c.name AS col_name, b.name AS board_name, e.name AS entity_name
-         FROM kanban_task t
-         JOIN kanban_column c ON c.id = t.column_id
-         JOIN kanban_board b ON b.id = c.board_id
+        "SELECT b.id, b.name, e.name AS entity_name,
+                (SELECT COUNT(*) FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id WHERE c.board_id = b.id) AS task_count
+         FROM kanban_board b
          LEFT JOIN entity_entity e ON e.id = b.entity_id
-         ORDER BY e.name ASC, b.name ASC, c.position ASC, t.title ASC",
+         ORDER BY e.name ASC, b.name ASC",
     )
     .fetch_all(&state.db)
     .await
     .unwrap_or_default();
 
     rows.into_iter()
-        .map(|r| KanbanTaskChoice {
+        .map(|r| KanbanBoardChoice {
             id: r.get("id"),
-            title: r.get("title"),
-            board_name: r.get("board_name"),
+            name: r.get("name"),
             entity_name: r
                 .get::<Option<String>, _>("entity_name")
                 .unwrap_or_else(|| "Umum".to_string()),
-            column_name: r.get("col_name"),
+            task_count: r.try_get("task_count").unwrap_or(0),
         })
         .collect()
 }
@@ -185,19 +182,18 @@ async fn sync_user_permissions(
         }
     }
 
-    let _ = crate::db::pg_query("DELETE FROM kanban_task_assignees WHERE user_id = ?")
+    let _ = crate::db::pg_query("DELETE FROM kanban_board_users WHERE user_id = ?")
         .bind(user_id)
         .execute(&state.db)
         .await;
-    if let Some(tasks) = form.get("kanban_tasks") {
-        for t_raw in tasks {
-            if let Ok(tid) = t_raw.trim().parse::<i64>() {
-                let _ = crate::db::pg_query(
-                    "INSERT INTO kanban_task_assignees (task_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
+    if let Some(boards) = form.get("kanban_boards") {
+        for b_raw in boards {
+            if let Ok(bid) = b_raw.trim().parse::<i64>() {
+                crate::routes::kanban::repository::grant_user_kanban_access(
+                    state,
+                    user_id,
+                    Some(bid),
                 )
-                .bind(tid)
-                .bind(user_id)
-                .execute(&state.db)
                 .await;
             }
         }
@@ -254,9 +250,12 @@ pub async fn user_list(State(state): State<AppState>, session: SessionContext) -
         .await
         .unwrap_or_default();
 
-        let tasks_count: i64 = crate::db::pg_query_scalar(
-            "SELECT COUNT(*) FROM kanban_task_assignees WHERE user_id = ?",
+        let boards_count: i64 = crate::db::pg_query_scalar(
+            "SELECT COUNT(*) FROM kanban_board b
+             WHERE b.created_by_id = ?
+                OR EXISTS (SELECT 1 FROM kanban_board_users bu WHERE bu.board_id = b.id AND bu.user_id = ?)",
         )
+        .bind(u.id)
         .bind(u.id)
         .fetch_one(&state.db)
         .await
@@ -274,7 +273,7 @@ pub async fn user_list(State(state): State<AppState>, session: SessionContext) -
             user: uv,
             apps,
             entities,
-            tasks_count,
+            boards_count,
             lead_batches_count,
         });
     }
@@ -291,7 +290,7 @@ pub async fn user_create_get(State(state): State<AppState>, session: SessionCont
     let mut ctx = Context::new();
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
-    ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
     render_page(&state, &session, "account/user_form.html", ctx)
 }
@@ -320,7 +319,7 @@ pub async fn user_create_post(
     ctx.insert("form_last_name", &last_name);
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
-    ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
 
     if username.is_empty() || password1.is_empty() {
@@ -422,8 +421,8 @@ pub async fn user_edit_get(
     .map(|id: String| normalize_uuid(&id))
     .collect();
 
-    let selected_tasks: Vec<i64> = crate::db::pg_query_scalar(
-        "SELECT task_id FROM kanban_task_assignees WHERE user_id = ?",
+    let selected_boards: Vec<i64> = crate::db::pg_query_scalar(
+        "SELECT board_id FROM kanban_board_users WHERE user_id = ?",
     )
     .bind(pk)
     .fetch_all(&state.db)
@@ -442,11 +441,11 @@ pub async fn user_edit_get(
     ctx.insert("target_user", &UserView::from(&u));
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
-    ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+    ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
     ctx.insert("selected_apps", &selected_apps);
     ctx.insert("selected_entities", &selected_entities);
-    ctx.insert("selected_tasks", &selected_tasks);
+    ctx.insert("selected_boards", &selected_boards);
     ctx.insert("selected_lead_batches", &selected_lead_batches);
     render_page(&state, &session, "account/user_edit.html", ctx)
 }
@@ -488,14 +487,14 @@ pub async fn user_edit_post(
             ctx.insert("target_user", &UserView::from(&u));
             ctx.insert("app_choices", &app_choice_options());
             ctx.insert("all_entities", &load_all_entities(&state).await);
-            ctx.insert("all_kanban_tasks", &load_all_kanban_tasks(&state).await);
+            ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
             ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
             ctx.insert("selected_apps", &form.get("apps").cloned().unwrap_or_default());
             ctx.insert("selected_entities", &form.get("entities").cloned().unwrap_or_default());
             ctx.insert(
-                "selected_tasks",
+                "selected_boards",
                 &form
-                    .get("kanban_tasks")
+                    .get("kanban_boards")
                     .cloned()
                     .unwrap_or_default()
                     .into_iter()
@@ -543,7 +542,7 @@ pub async fn user_edit_post(
     session.push_flash(
         "success",
         format!(
-            "Hak akses, entity, task Kanban & pengaturan user '{}' berhasil diperbarui.",
+            "Hak akses, entity, board Kanban & pengaturan user '{}' berhasil diperbarui.",
             u.username
         ),
     );

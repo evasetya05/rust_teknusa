@@ -9,8 +9,9 @@ use tera::Context;
 use crate::auth::{redirect_with_session, render_page, SessionContext};
 use crate::state::AppState;
 use super::repository::{
-    fetch_active_users, fetch_columns_for_board_or_entity, fetch_labels, fetch_task_attachments,
-    fetch_task_checklists, fetch_task_comments, sync_task_m2m,
+    fetch_board_allowed_users, fetch_columns_for_board_or_entity, fetch_labels,
+    fetch_task_attachments, fetch_task_checklists, fetch_task_comments, sync_task_m2m,
+    user_can_access_board,
 };
 use super::types::{
     compute_checklist_stats, first_val, parse_multi_form, ChecklistItemView, MoveTaskForm,
@@ -22,12 +23,20 @@ pub async fn task_add_get(
     session: SessionContext,
     Query(q): Query<TaskAddQuery>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let eid = session.entity_filter_id();
-    let columns = fetch_columns_for_board_or_entity(&state, q.board, eid.as_deref()).await;
-    let users = fetch_active_users(&state).await;
+    let columns = fetch_columns_for_board_or_entity(
+        &state,
+        q.board,
+        eid.as_deref(),
+        session.is_admin(),
+        user.id,
+    )
+    .await;
+    let users = fetch_board_allowed_users(&state, q.board).await;
     let labels = fetch_labels(&state).await;
 
     let mut ctx = Context::new();
@@ -65,6 +74,21 @@ pub async fn task_add_post(
     let due_date = NaiveDate::parse_from_str(&first_val(&form, "due_date"), "%Y-%m-%d").ok();
     let completed = form.contains_key("completed");
 
+    let board_id: Option<i64> =
+        crate::db::pg_query_scalar("SELECT board_id FROM kanban_column WHERE id = ?")
+            .bind(column_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
+    let Some(bid) = board_id else {
+        session.push_flash("error", "Kolom board tidak valid.");
+        return redirect_with_session(&state, &session.payload, "/kanban/");
+    };
+    if !user_can_access_board(&state, bid, session.is_admin(), user.id).await {
+        session.push_flash("error", "Anda tidak memiliki akses ke board ini.");
+        return redirect_with_session(&state, &session.payload, "/kanban/");
+    }
+
     let res = crate::db::pg_query(
         "INSERT INTO kanban_task (column_id, title, description, priority, start_date, due_date, position, completed, created_by_id, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) RETURNING id",
@@ -83,25 +107,8 @@ pub async fn task_add_post(
     if let Ok(ok) = res {
         let task_id: i64 = ok.get("id");
         sync_task_m2m(&state, task_id, &form).await;
-        if !session.is_admin() {
-            let _ = crate::db::pg_query(
-                "INSERT INTO kanban_task_assignees (task_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
-            )
-            .bind(task_id)
-            .bind(user.id)
-            .execute(&state.db)
-            .await;
-        }
         session.push_flash("success", "Task berhasil ditambahkan.");
-        let board_id: Option<i64> =
-            crate::db::pg_query_scalar("SELECT board_id FROM kanban_column WHERE id = ?")
-                .bind(column_id)
-                .fetch_optional(&state.db)
-                .await
-                .unwrap_or(None);
-        let target = board_id
-            .map(|b| format!("/kanban/board/{}/", b))
-            .unwrap_or_else(|| "/kanban/".to_string());
+        let target = format!("/kanban/board/{}/", bid);
         redirect_with_session(&state, &session.payload, &target)
     } else {
         session.push_flash("error", "Gagal membuat task.");
@@ -135,9 +142,12 @@ pub async fn task_edit_get(
         return Redirect::to("/kanban/").into_response();
     };
     let board_id: i64 = r.get("board_id");
-    let created_by_id: Option<i32> = r.get("created_by_id");
     let sd: Option<NaiveDate> = r.get("start_date");
     let dd: Option<NaiveDate> = r.get("due_date");
+
+    if !user_can_access_board(&state, board_id, session.is_admin(), user.id).await {
+        return Redirect::to("/kanban/").into_response();
+    }
 
     let selected_assignees: Vec<i32> =
         crate::db::pg_query_scalar("SELECT user_id FROM kanban_task_assignees WHERE task_id = ?")
@@ -145,10 +155,6 @@ pub async fn task_edit_get(
             .fetch_all(&state.db)
             .await
             .unwrap_or_default();
-
-    if !session.is_admin() && created_by_id != Some(user.id) && !selected_assignees.contains(&user.id) {
-        return Redirect::to(&format!("/kanban/board/{}/", board_id)).into_response();
-    }
     let selected_labels: Vec<i64> =
         crate::db::pg_query_scalar("SELECT label_id FROM kanban_task_labels WHERE task_id = ?")
             .bind(pk)
@@ -190,9 +196,16 @@ pub async fn task_edit_get(
     );
     ctx.insert(
         "columns",
-        &fetch_columns_for_board_or_entity(&state, Some(board_id), None).await,
+        &fetch_columns_for_board_or_entity(
+            &state,
+            Some(board_id),
+            None,
+            session.is_admin(),
+            user.id,
+        )
+        .await,
     );
-    ctx.insert("users_list", &fetch_active_users(&state).await);
+    ctx.insert("users_list", &fetch_board_allowed_users(&state, Some(board_id)).await);
     ctx.insert("labels_list", &fetch_labels(&state).await);
     ctx.insert("selected_assignees", &selected_assignees);
     ctx.insert("selected_labels", &selected_labels);
@@ -210,8 +223,21 @@ pub async fn task_edit_post(
     AxumPath(pk): AxumPath<i64>,
     RawForm(raw): RawForm,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
+    let existing_board_id: Option<i64> = crate::db::pg_query_scalar(
+        "SELECT c.board_id FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id WHERE t.id = ?",
+    )
+    .bind(pk)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+    if let Some(ebid) = existing_board_id {
+        if !user_can_access_board(&state, ebid, session.is_admin(), user.id).await {
+            return Redirect::to("/kanban/").into_response();
+        }
     }
     let form = parse_multi_form(&raw);
     let title = first_val(&form, "title");
@@ -260,9 +286,10 @@ pub async fn task_delete_post(
     mut session: SessionContext,
     AxumPath(pk): AxumPath<i64>,
 ) -> Response {
-    if let Err(resp) = session.require_auth_redirect() {
-        return resp;
-    }
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
     let board_id: Option<i64> = crate::db::pg_query_scalar(
         "SELECT c.board_id FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id WHERE t.id = ?",
     )
@@ -270,6 +297,11 @@ pub async fn task_delete_post(
     .fetch_optional(&state.db)
     .await
     .unwrap_or(None);
+    if let Some(bid) = board_id {
+        if !user_can_access_board(&state, bid, session.is_admin(), user.id).await {
+            return Redirect::to("/kanban/").into_response();
+        }
+    }
     let _ = crate::db::pg_query("DELETE FROM kanban_task WHERE id = ?")
         .bind(pk)
         .execute(&state.db)

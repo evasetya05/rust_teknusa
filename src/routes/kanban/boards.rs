@@ -8,6 +8,7 @@ use crate::auth::{redirect_with_session, render_page, SessionContext};
 use crate::state::AppState;
 use super::repository::{
     fetch_active_users, fetch_boards_for_user, fetch_one_board, grant_user_kanban_access,
+    user_can_access_board, user_is_board_admin,
 };
 use super::types::{first_val, parse_multi_form, ChecklistStats, ColumnView, TaskCardView};
 
@@ -28,7 +29,9 @@ pub async fn board_add_get(State(state): State<AppState>, session: SessionContex
         return resp;
     }
     let mut ctx = Context::new();
+    ctx.insert("is_edit", &false);
     ctx.insert("users_list", &fetch_active_users(&state).await);
+    ctx.insert("selected_users", &Vec::<i32>::new());
     render_page(&state, &session, "kanban/board_form.html", ctx)
 }
 
@@ -90,6 +93,98 @@ pub async fn board_add_post(
     }
 }
 
+pub async fn board_edit_get(
+    State(state): State<AppState>,
+    mut session: SessionContext,
+    AxumPath(pk): AxumPath<i64>,
+) -> Response {
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
+    let Some(board) = fetch_one_board(&state, pk).await else {
+        return Redirect::to("/kanban/").into_response();
+    };
+    if !user_is_board_admin(&state, pk, session.is_admin(), user.id).await {
+        session.push_flash(
+            "error",
+            "Hanya admin board yang dapat mengatur akses user board ini.",
+        );
+        return redirect_with_session(&state, &session.payload, &format!("/kanban/board/{}/", pk));
+    }
+
+    let selected_users: Vec<i32> = crate::db::pg_query_scalar(
+        "SELECT user_id FROM kanban_board_users WHERE board_id = ? ORDER BY user_id ASC",
+    )
+    .bind(pk)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    let mut ctx = Context::new();
+    ctx.insert("is_edit", &true);
+    ctx.insert("board", &board);
+    ctx.insert("users_list", &fetch_active_users(&state).await);
+    ctx.insert("selected_users", &selected_users);
+    render_page(&state, &session, "kanban/board_form.html", ctx)
+}
+
+pub async fn board_edit_post(
+    State(state): State<AppState>,
+    mut session: SessionContext,
+    AxumPath(pk): AxumPath<i64>,
+    RawForm(raw): RawForm,
+) -> Response {
+    let user = match session.require_auth_redirect() {
+        Ok(u) => u.clone(),
+        Err(resp) => return resp,
+    };
+    if fetch_one_board(&state, pk).await.is_none() {
+        return Redirect::to("/kanban/").into_response();
+    }
+    if !user_is_board_admin(&state, pk, session.is_admin(), user.id).await {
+        session.push_flash(
+            "error",
+            "Hanya admin board yang dapat mengatur akses user board ini.",
+        );
+        return redirect_with_session(&state, &session.payload, &format!("/kanban/board/{}/", pk));
+    }
+
+    let form = parse_multi_form(&raw);
+    let name = first_val(&form, "name");
+    let description = first_val(&form, "description");
+    if name.is_empty() {
+        session.push_flash("error", "Nama board wajib diisi.");
+        return redirect_with_session(
+            &state,
+            &session.payload,
+            &format!("/kanban/board/{}/edit/", pk),
+        );
+    }
+
+    let _ = crate::db::pg_query("UPDATE kanban_board SET name = ?, description = ? WHERE id = ?")
+        .bind(&name)
+        .bind(&description)
+        .bind(pk)
+        .execute(&state.db)
+        .await;
+
+    let _ = crate::db::pg_query("DELETE FROM kanban_board_users WHERE board_id = ?")
+        .bind(pk)
+        .execute(&state.db)
+        .await;
+    if let Some(uids) = form.get("allowed_users") {
+        for raw_uid in uids {
+            if let Ok(uid) = raw_uid.trim().parse::<i32>() {
+                grant_user_kanban_access(&state, uid, Some(pk)).await;
+            }
+        }
+    }
+
+    session.push_flash("success", "Pengaturan board & hak akses user berhasil disimpan.");
+    redirect_with_session(&state, &session.payload, &format!("/kanban/board/{}/", pk))
+}
+
 pub async fn board_detail(
     State(state): State<AppState>,
     session: SessionContext,
@@ -100,31 +195,13 @@ pub async fn board_detail(
         Err(resp) => return resp,
     };
     let is_admin = session.is_admin();
-    let Some(board) = fetch_one_board(&state, pk).await else {
+    let Some(mut board) = fetch_one_board(&state, pk).await else {
         return Redirect::to("/kanban/").into_response();
     };
-    if !is_admin {
-        let board_eid = board.entity_id.as_deref().map(crate::models::normalize_uuid).unwrap_or_default();
-        let has_board_access: Option<i64> = crate::db::pg_query_scalar(
-            "SELECT 1::BIGINT FROM kanban_board b
-             WHERE b.id = ?
-               AND (b.created_by_id = ?
-                    OR EXISTS (SELECT 1 FROM kanban_board_users bu WHERE bu.board_id = b.id AND bu.user_id = ?)
-                    OR EXISTS (SELECT 1 FROM kanban_task t JOIN kanban_column c ON c.id = t.column_id JOIN kanban_task_assignees ka ON ka.task_id = t.id WHERE c.board_id = b.id AND ka.user_id = ?))
-             LIMIT 1",
-        )
-        .bind(pk)
-        .bind(user.id)
-        .bind(user.id)
-        .bind(user.id)
-        .fetch_optional(&state.db)
-        .await
-        .unwrap_or(None);
-
-        if has_board_access.is_none() && !session.allowed_entity_ids.contains(&board_eid) {
-            return Redirect::to("/kanban/").into_response();
-        }
+    if !user_can_access_board(&state, pk, is_admin, user.id).await {
+        return Redirect::to("/kanban/").into_response();
     }
+    board.can_manage = is_admin || board.created_by_id == Some(user.id);
 
     let col_rows = crate::db::pg_query(
         "SELECT id, name, position FROM kanban_column WHERE board_id = ? ORDER BY position ASC, id ASC",
@@ -137,42 +214,21 @@ pub async fn board_detail(
     let mut columns = Vec::new();
     for cr in col_rows {
         let col_id: i64 = cr.get("id");
-        let task_rows = if is_admin {
-            crate::db::pg_query(
-                "SELECT t.id, t.column_id, t.title, t.description, t.priority, t.start_date, t.due_date, t.completed,
-                        (SELECT COUNT(*) FROM kanban_task_assignees a WHERE a.task_id = t.id) AS assignees_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskcomment cm WHERE cm.task_id = t.id) AS comments_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskattachment at WHERE at.task_id = t.id) AS attachments_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id) AS chk_total,
-                        (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id AND ch.is_completed = 1) AS chk_done
-                 FROM kanban_task t
-                 WHERE t.column_id = ?
-                 ORDER BY t.position ASC, t.id ASC",
-            )
-            .bind(col_id)
-            .fetch_all(&state.db)
-            .await
-            .unwrap_or_default()
-        } else {
-            crate::db::pg_query(
-                "SELECT t.id, t.column_id, t.title, t.description, t.priority, t.start_date, t.due_date, t.completed,
-                        (SELECT COUNT(*) FROM kanban_task_assignees a WHERE a.task_id = t.id) AS assignees_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskcomment cm WHERE cm.task_id = t.id) AS comments_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskattachment at WHERE at.task_id = t.id) AS attachments_cnt,
-                        (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id) AS chk_total,
-                        (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id AND ch.is_completed = 1) AS chk_done
-                 FROM kanban_task t
-                 WHERE t.column_id = ?
-                   AND (t.created_by_id = ? OR EXISTS (SELECT 1 FROM kanban_task_assignees ka WHERE ka.task_id = t.id AND ka.user_id = ?))
-                 ORDER BY t.position ASC, t.id ASC",
-            )
-            .bind(col_id)
-            .bind(user.id)
-            .bind(user.id)
-            .fetch_all(&state.db)
-            .await
-            .unwrap_or_default()
-        };
+        let task_rows = crate::db::pg_query(
+            "SELECT t.id, t.column_id, t.title, t.description, t.priority, t.start_date, t.due_date, t.completed,
+                    (SELECT COUNT(*) FROM kanban_task_assignees a WHERE a.task_id = t.id) AS assignees_cnt,
+                    (SELECT COUNT(*) FROM kanban_taskcomment cm WHERE cm.task_id = t.id) AS comments_cnt,
+                    (SELECT COUNT(*) FROM kanban_taskattachment at WHERE at.task_id = t.id) AS attachments_cnt,
+                    (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id) AS chk_total,
+                    (SELECT COUNT(*) FROM kanban_taskchecklistitem ch WHERE ch.task_id = t.id AND ch.is_completed = 1) AS chk_done
+             FROM kanban_task t
+             WHERE t.column_id = ?
+             ORDER BY t.position ASC, t.id ASC",
+        )
+        .bind(col_id)
+        .fetch_all(&state.db)
+        .await
+        .unwrap_or_default();
 
         let tasks: Vec<TaskCardView> = task_rows
             .into_iter()

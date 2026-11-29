@@ -165,10 +165,19 @@ pub async fn gantt_view(
     if !is_all_entities {
         b_sql.push_str(" AND b.entity_id = ?");
     }
+    if !is_admin {
+        b_sql.push_str(
+            " AND (b.created_by_id = ?
+               OR EXISTS (SELECT 1 FROM kanban_board_users bu WHERE bu.board_id = b.id AND bu.user_id = ?))",
+        );
+    }
     b_sql.push_str(" ORDER BY e.name ASC, b.name ASC");
     let mut b_q = crate::db::pg_query(&b_sql);
     if !is_all_entities {
         b_q = b_q.bind(&selected_entity_id);
+    }
+    if !is_admin {
+        b_q = b_q.bind(uid).bind(uid);
     }
     let boards: Vec<GanttBoardOption> = b_q
         .fetch_all(&state.db)
@@ -241,12 +250,6 @@ pub async fn gantt_view(
         }
         if !show_nodate {
             t_sql.push_str(" AND NOT (t.start_date IS NULL AND t.due_date IS NULL)");
-        }
-        if !is_admin {
-            t_sql.push_str(&format!(
-                " AND (t.created_by_id = {} OR EXISTS (SELECT 1 FROM kanban_task_assignees ka WHERE ka.task_id = t.id AND ka.user_id = {}))",
-                uid, uid
-            ));
         }
         t_sql.push_str(" ORDER BY e.name ASC, b.name ASC, t.start_date ASC, t.due_date ASC, t.id ASC");
 

@@ -27,11 +27,26 @@
   </ol>
 </nav>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-  <h1 class="h2 mb-0">{{ board.name }}</h1>
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-4 gap-2">
   <div>
-    <a href="/kanban/board/{{ board.id }}/calendar/" class="btn btn-outline-primary btn-sm me-1"><i class="far fa-calendar-alt"></i> Calendar</a>
-    <a href="/kanban/task/add/?board={{ board.id }}" class="btn btn-primary btn-sm"><i class="fas fa-plus"></i> Add Task</a>
+    <h1 class="h2 mb-1">{{ board.name }}</h1>
+    <div class="small text-muted">
+      <i class="fas fa-users me-1"></i>Akses Board:
+      {% if board.allowed_users | length > 0 %}
+        {% for uname in board.allowed_users %}
+        <span class="badge bg-secondary me-1">{{ uname }}</span>
+        {% endfor %}
+      {% else %}
+        <span>Admin Board</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-1">
+    {% if board.can_manage %}
+    <a href="/kanban/board/{{ board.id }}/edit/" class="btn btn-outline-secondary btn-sm"><i class="fas fa-user-cog me-1"></i> Atur Akses User</a>
+    {% endif %}
+    <a href="/kanban/board/{{ board.id }}/calendar/" class="btn btn-outline-primary btn-sm"><i class="far fa-calendar-alt me-1"></i> Calendar</a>
+    <a href="/kanban/task/add/?board={{ board.id }}" class="btn btn-primary btn-sm"><i class="fas fa-plus me-1"></i> Add Task</a>
   </div>
 </div>
 

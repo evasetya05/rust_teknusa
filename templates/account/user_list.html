@@ -5,7 +5,7 @@
 <div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
   <div>
     <h1 class="h3 mb-0"><i class="fas fa-users-cog text-primary me-2"></i>Kelola User &amp; Hak Akses</h1>
-    <small class="text-muted">Atur akses aplikasi, perusahaan (Entity), dan task Kanban spesifik untuk setiap user</small>
+    <small class="text-muted">Atur akses aplikasi, perusahaan (Entity), board Kanban, dan batch Lead untuk setiap user</small>
   </div>
   <div class="d-flex gap-2">
     <a href="/account/password/" class="btn btn-outline-secondary btn-sm">
@@ -28,7 +28,7 @@
             <th>Role</th>
             <th>Akses Aplikasi (App)</th>
             <th>Akses Perusahaan (Entity)</th>
-            <th>Kanban Task</th>
+            <th>Kanban Board</th>
             <th>Batch Lead</th>
             <th>Status</th>
             <th class="pe-3 text-end">Aksi</th>
@@ -76,9 +76,9 @@
             </td>
             <td>
               {% if u.is_admin %}
-                <span class="badge bg-success bg-opacity-10 text-success border">Semua Task</span>
+                <span class="badge bg-success bg-opacity-10 text-success border">Semua Board</span>
               {% else %}
-                <span class="badge bg-secondary rounded-pill">{{ row.tasks_count }} Task</span>
+                <span class="badge bg-secondary rounded-pill">{{ row.boards_count }} Board</span>
               {% endif %}
             </td>
             <td>
