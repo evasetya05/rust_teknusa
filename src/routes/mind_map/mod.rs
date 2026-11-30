@@ -20,8 +20,8 @@ use repository::{
     user_is_project_admin,
 };
 use types::{
-    first_val, opt_i64_str, parse_multi_form, EdgeForm, MindEdgeView, MindNodeView, MoveNodeForm,
-    NodeForm, QuickCreateNodeForm, RenameNodeForm,
+    first_val, opt_i32_str, opt_i64_str, parse_multi_form, EdgeForm, MindEdgeView, MindNodeView,
+    MoveNodeForm, NodeForm, QuickCreateNodeForm, RenameNodeForm,
 };
 
 pub async fn project_list(State(state): State<AppState>, session: SessionContext) -> Response {
@@ -349,7 +349,7 @@ pub async fn node_create_post(
         existing_nodes.iter().map(|n| (n.pos_x, n.pos_y)).collect();
     let connect_src_id = opt_i64_str(&form.connect_from_node_id);
 
-    let (pref_x, pref_y) = if let (Some(px), Some(py)) = (form.pos_x, form.pos_y) {
+    let (pref_x, pref_y) = if let (Some(px), Some(py)) = (opt_i32_str(&form.pos_x), opt_i32_str(&form.pos_y)) {
         (px, py)
     } else if let Some(src_id) = connect_src_id {
         if let Some(parent) = existing_nodes.iter().find(|n| n.id == src_id) {
@@ -445,11 +445,10 @@ pub async fn node_quick_create_post(
     let existing_coords: Vec<(i32, i32)> =
         existing_nodes.iter().map(|n| (n.pos_x, n.pos_y)).collect();
 
-    let sibling_node = form
-        .sibling_node_id
+    let sibling_node = opt_i64_str(&form.sibling_node_id)
         .and_then(|sid| existing_nodes.iter().find(|n| n.id == sid));
 
-    let resolved_parent_id: Option<i64> = if let Some(pid) = form.parent_node_id.filter(|&p| p > 0) {
+    let resolved_parent_id: Option<i64> = if let Some(pid) = opt_i64_str(&form.parent_node_id) {
         Some(pid)
     } else if let Some(sib) = sibling_node {
         let parent_from_edge: Option<i64> = crate::db::pg_query_scalar(
@@ -751,11 +750,13 @@ pub async fn node_move_post(
             .into_response();
     }
 
+    let pos_x = opt_i32_str(&form.pos_x).unwrap_or(10).max(10);
+    let pos_y = opt_i32_str(&form.pos_y).unwrap_or(10).max(10);
     let _ = crate::db::pg_query(
         "UPDATE mind_map_node SET pos_x = ?, pos_y = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     )
-    .bind(form.pos_x.max(10))
-    .bind(form.pos_y.max(10))
+    .bind(pos_x)
+    .bind(pos_y)
     .bind(node_id)
     .execute(&state.db)
     .await;
@@ -811,7 +812,18 @@ pub async fn edge_create_post(
     if !user_can_access_project(&state, project_id, session.is_admin(), user.id).await {
         return Redirect::to("/mind_map/").into_response();
     }
-    if form.source_node_id == form.target_node_id {
+    let (Some(src_id), Some(tgt_id)) = (
+        opt_i64_str(&form.source_node_id),
+        opt_i64_str(&form.target_node_id),
+    ) else {
+        session.push_flash("error", "Mind asal dan Mind tujuan wajib dipilih.");
+        return redirect_with_session(
+            &state,
+            &session.payload,
+            &format!("/mind_map/project/{}/", project_id),
+        );
+    };
+    if src_id == tgt_id {
         session.push_flash("error", "Mind asal dan Mind tujuan tidak boleh sama.");
         return redirect_with_session(
             &state,
@@ -833,8 +845,8 @@ pub async fn edge_create_post(
          SET label = EXCLUDED.label, color = EXCLUDED.color",
     )
     .bind(project_id)
-    .bind(form.source_node_id)
-    .bind(form.target_node_id)
+    .bind(src_id)
+    .bind(tgt_id)
     .bind(form.label.trim())
     .bind(color)
     .execute(&state.db)
@@ -871,7 +883,18 @@ pub async fn edge_edit_post(
     if !user_can_access_project(&state, pid, session.is_admin(), user.id).await {
         return Redirect::to("/mind_map/").into_response();
     }
-    if form.source_node_id == form.target_node_id {
+    let (Some(src_id), Some(tgt_id)) = (
+        opt_i64_str(&form.source_node_id),
+        opt_i64_str(&form.target_node_id),
+    ) else {
+        session.push_flash("error", "Mind asal dan Mind tujuan wajib dipilih.");
+        return redirect_with_session(
+            &state,
+            &session.payload,
+            &format!("/mind_map/project/{}/", pid),
+        );
+    };
+    if src_id == tgt_id {
         session.push_flash("error", "Mind asal dan Mind tujuan tidak boleh sama.");
         return redirect_with_session(
             &state,
@@ -891,8 +914,8 @@ pub async fn edge_edit_post(
          SET source_node_id = ?, target_node_id = ?, label = ?, color = ?
          WHERE id = ?",
     )
-    .bind(form.source_node_id)
-    .bind(form.target_node_id)
+    .bind(src_id)
+    .bind(tgt_id)
     .bind(form.label.trim())
     .bind(color)
     .bind(edge_id)
