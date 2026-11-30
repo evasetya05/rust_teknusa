@@ -24,6 +24,7 @@ pub const ALL_APP_CHOICES: &[(&str, &str)] = &[
     ("post_media", "Post Media"),
     ("kanban", "Kanban & Kanban Calendar"),
     ("gantt", "Gantt Chart"),
+    ("mind_map", "Mind Map"),
 ];
 
 pub fn required_app_for_path(path: &str) -> Option<&'static str> {
@@ -39,6 +40,8 @@ pub fn required_app_for_path(path: &str) -> Option<&'static str> {
         Some("kanban")
     } else if path.starts_with("/gantt") {
         Some("gantt")
+    } else if path.starts_with("/mind_map") {
+        Some("mind_map")
     } else if path.starts_with("/entity") && path != "/entity/select/" {
         Some("entity")
     } else if path.starts_with("/agent") {
@@ -428,6 +431,17 @@ pub fn build_sidebar_menu(
             url: "/gantt/".to_string(),
             active: path.starts_with("/gantt"),
             indent: true,
+            class: String::new(),
+        });
+    }
+
+    if is_admin || allowed_apps.contains("mind_map") {
+        app_items.push(SidebarItem {
+            title: "Mind Map".to_string(),
+            icon: "fas fa-project-diagram".to_string(),
+            url: "/mind_map/".to_string(),
+            active: path.starts_with("/mind_map"),
+            indent: false,
             class: String::new(),
         });
     }

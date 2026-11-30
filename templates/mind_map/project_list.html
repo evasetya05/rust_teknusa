@@ -1,0 +1,74 @@
+{% extends "dashboard_layout.html" %}
+{% block title %}Mind Map Projects{% endblock %}
+
+{% block main_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-4 border-bottom gap-2">
+  <div>
+    <h1 class="h2 mb-0"><i class="fas fa-project-diagram text-primary me-2"></i>Mind Map Projects</h1>
+    <small class="text-muted">Peta konsep terhubung dengan Kanban Board, Task, dan Leads sesuai perusahaan (Entity)</small>
+  </div>
+  <a href="/mind_map/project/create/" class="btn btn-primary btn-sm">
+    <i class="fas fa-plus me-1"></i> Buat Project Mind Map
+  </a>
+</div>
+
+<div class="row g-3">
+  {% for p in projects %}
+  <div class="col-md-6 col-lg-4">
+    <div class="card border-0 shadow-sm h-100">
+      <div class="card-body d-flex flex-column">
+        <div class="d-flex justify-content-between align-items-start mb-2 gap-2">
+          <h5 class="card-title mb-0">
+            <a href="/mind_map/project/{{ p.id }}/" class="text-decoration-none fw-bold">{{ p.name }}</a>
+          </h5>
+          <span class="badge bg-light text-dark border">{{ p.entity_name }}</span>
+        </div>
+        <p class="text-muted small mb-2">{{ p.description | default(value="-") }}</p>
+        <div class="d-flex gap-2 mb-3 small">
+          <span class="badge bg-primary bg-opacity-10 text-primary border">
+            <i class="fas fa-sitemap me-1"></i>{{ p.node_count }} Mind
+          </span>
+          <span class="badge bg-info bg-opacity-10 text-dark border">
+            <i class="fas fa-bezier-curve me-1"></i>{{ p.edge_count }} Konektor
+          </span>
+        </div>
+        <div class="mb-3 small">
+          <span class="text-muted d-block mb-1"><i class="fas fa-users me-1"></i>Akses User:</span>
+          {% if p.allowed_users | length > 0 %}
+            {% for uname in p.allowed_users %}
+            <span class="badge bg-secondary me-1 mb-1">{{ uname }}</span>
+            {% endfor %}
+          {% else %}
+            <span class="text-muted fst-italic">Admin Project</span>
+          {% endif %}
+        </div>
+        <div class="d-flex justify-content-between align-items-center mt-auto pt-2 border-top gap-1">
+          <a href="/mind_map/project/{{ p.id }}/" class="btn btn-sm btn-primary">
+            <i class="fas fa-project-diagram me-1"></i> Buka Mind Map
+          </a>
+          {% if p.can_manage %}
+          <div class="d-flex gap-1">
+            <a href="/mind_map/project/{{ p.id }}/edit/" class="btn btn-sm btn-outline-secondary" title="Edit Project &amp; Akses User">
+              <i class="fas fa-user-cog me-1"></i> Akses
+            </a>
+            <form method="post" action="/mind_map/project/{{ p.id }}/delete/" class="d-inline" onsubmit="return confirm('Hapus project Mind Map {{ p.name }} beserta seluruh mind di dalamnya?');">
+              <button type="submit" class="btn btn-sm btn-outline-danger" title="Hapus Project">
+                <i class="fas fa-trash"></i>
+              </button>
+            </form>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  {% else %}
+  <div class="col-12">
+    <div class="alert alert-light border text-center py-5 text-muted">
+      Belum ada project Mind Map untuk perusahaan ini. <a href="/mind_map/project/create/">Buat project Mind Map pertama</a>.
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% endblock %}
+

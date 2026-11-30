@@ -28,6 +28,7 @@ pub struct UserRowWithAccess {
     pub entities: Vec<String>,
     pub boards_count: i64,
     pub lead_batches_count: i64,
+    pub mind_map_projects_count: i64,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -44,6 +45,14 @@ pub struct LeadBatchChoice {
     pub name: String,
     pub entity_name: String,
     pub lead_count: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct MindMapProjectChoice {
+    pub id: i64,
+    pub name: String,
+    pub entity_name: String,
+    pub node_count: i64,
 }
 
 fn app_choice_options() -> Vec<OptionItem> {
@@ -110,6 +119,30 @@ async fn load_all_lead_batches(state: &AppState) -> Vec<LeadBatchChoice> {
                 .get::<Option<String>, _>("entity_name")
                 .unwrap_or_else(|| "Umum".to_string()),
             lead_count: r.try_get("lead_count").unwrap_or(0),
+        })
+        .collect()
+}
+
+async fn load_all_mind_map_projects(state: &AppState) -> Vec<MindMapProjectChoice> {
+    let rows = crate::db::pg_query(
+        "SELECT p.id, p.name, e.name AS entity_name,
+                (SELECT COUNT(*) FROM mind_map_node n WHERE n.project_id = p.id) AS node_count
+         FROM mind_map_project p
+         LEFT JOIN entity_entity e ON e.id = p.entity_id
+         ORDER BY e.name ASC, p.created_at DESC, p.name ASC",
+    )
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
+    rows.into_iter()
+        .map(|r| MindMapProjectChoice {
+            id: r.get("id"),
+            name: r.get("name"),
+            entity_name: r
+                .get::<Option<String>, _>("entity_name")
+                .unwrap_or_else(|| "Umum".to_string()),
+            node_count: r.try_get("node_count").unwrap_or(0),
         })
         .collect()
 }
@@ -216,6 +249,19 @@ async fn sync_user_permissions(
             }
         }
     }
+
+    let _ = crate::db::pg_query("DELETE FROM mind_map_project_users WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&state.db)
+        .await;
+    if let Some(projects) = form.get("mind_map_projects") {
+        for p_raw in projects {
+            if let Ok(pid) = p_raw.trim().parse::<i64>() {
+                crate::routes::mind_map::grant_user_mind_map_access(state, user_id, Some(pid))
+                    .await;
+            }
+        }
+    }
 }
 
 pub async fn user_list(State(state): State<AppState>, session: SessionContext) -> Response {
@@ -269,12 +315,24 @@ pub async fn user_list(State(state): State<AppState>, session: SessionContext) -
         .await
         .unwrap_or(0);
 
+        let mind_map_projects_count: i64 = crate::db::pg_query_scalar(
+            "SELECT COUNT(*) FROM mind_map_project p
+             WHERE p.created_by_id = ?
+                OR EXISTS (SELECT 1 FROM mind_map_project_users pu WHERE pu.project_id = p.id AND pu.user_id = ?)",
+        )
+        .bind(u.id)
+        .bind(u.id)
+        .fetch_one(&state.db)
+        .await
+        .unwrap_or(0);
+
         users_with_access.push(UserRowWithAccess {
             user: uv,
             apps,
             entities,
             boards_count,
             lead_batches_count,
+            mind_map_projects_count,
         });
     }
 
@@ -292,6 +350,10 @@ pub async fn user_create_get(State(state): State<AppState>, session: SessionCont
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
+    ctx.insert(
+        "all_mind_map_projects",
+        &load_all_mind_map_projects(&state).await,
+    );
     render_page(&state, &session, "account/user_form.html", ctx)
 }
 
@@ -321,6 +383,10 @@ pub async fn user_create_post(
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
+    ctx.insert(
+        "all_mind_map_projects",
+        &load_all_mind_map_projects(&state).await,
+    );
 
     if username.is_empty() || password1.is_empty() {
         ctx.insert("error", "Username dan password wajib diisi.");
@@ -437,16 +503,29 @@ pub async fn user_edit_get(
     .await
     .unwrap_or_default();
 
+    let selected_mind_map_projects: Vec<i64> = crate::db::pg_query_scalar(
+        "SELECT project_id FROM mind_map_project_users WHERE user_id = ?",
+    )
+    .bind(pk)
+    .fetch_all(&state.db)
+    .await
+    .unwrap_or_default();
+
     let mut ctx = Context::new();
     ctx.insert("target_user", &UserView::from(&u));
     ctx.insert("app_choices", &app_choice_options());
     ctx.insert("all_entities", &load_all_entities(&state).await);
     ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
     ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
+    ctx.insert(
+        "all_mind_map_projects",
+        &load_all_mind_map_projects(&state).await,
+    );
     ctx.insert("selected_apps", &selected_apps);
     ctx.insert("selected_entities", &selected_entities);
     ctx.insert("selected_boards", &selected_boards);
     ctx.insert("selected_lead_batches", &selected_lead_batches);
+    ctx.insert("selected_mind_map_projects", &selected_mind_map_projects);
     render_page(&state, &session, "account/user_edit.html", ctx)
 }
 
@@ -489,6 +568,10 @@ pub async fn user_edit_post(
             ctx.insert("all_entities", &load_all_entities(&state).await);
             ctx.insert("all_kanban_boards", &load_all_kanban_boards(&state).await);
             ctx.insert("all_lead_batches", &load_all_lead_batches(&state).await);
+            ctx.insert(
+                "all_mind_map_projects",
+                &load_all_mind_map_projects(&state).await,
+            );
             ctx.insert("selected_apps", &form.get("apps").cloned().unwrap_or_default());
             ctx.insert("selected_entities", &form.get("entities").cloned().unwrap_or_default());
             ctx.insert(
@@ -505,6 +588,16 @@ pub async fn user_edit_post(
                 "selected_lead_batches",
                 &form
                     .get("lead_batches")
+                    .cloned()
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|s| s.parse::<i64>().ok())
+                    .collect::<Vec<_>>(),
+            );
+            ctx.insert(
+                "selected_mind_map_projects",
+                &form
+                    .get("mind_map_projects")
                     .cloned()
                     .unwrap_or_default()
                     .into_iter()

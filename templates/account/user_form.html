@@ -130,7 +130,7 @@
           <p class="text-muted small mb-2">
             Centang batch lead yang boleh dibuka dan diakses oleh user ini di modul Leads:
           </p>
-          <div class="border rounded p-2 bg-light" style="max-height: 280px; overflow-y: auto;">
+          <div class="border rounded p-2 bg-light" style="max-height: 220px; overflow-y: auto;">
             {% for b in all_lead_batches %}
             <div class="form-check py-1 border-bottom">
               <input class="form-check-input" type="checkbox" name="lead_batches" value="{{ b.id }}" id="lb_{{ b.id }}">
@@ -142,6 +142,29 @@
             </div>
             {% else %}
             <div class="text-muted small py-3 text-center">Belum ada batch lead.</div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="card border-0 shadow-sm mt-3">
+        <div class="card-header bg-white fw-bold">5. Hak Akses Project Mind Map Spesifik</div>
+        <div class="card-body">
+          <p class="text-muted small mb-2">
+            Centang project Mind Map yang boleh dibuka dan dikelola oleh user ini:
+          </p>
+          <div class="border rounded p-2 bg-light" style="max-height: 220px; overflow-y: auto;">
+            {% for p in all_mind_map_projects %}
+            <div class="form-check py-1 border-bottom">
+              <input class="form-check-input" type="checkbox" name="mind_map_projects" value="{{ p.id }}" id="mmp_{{ p.id }}">
+              <label class="form-check-label small" for="mmp_{{ p.id }}">
+                <span class="badge bg-secondary me-1">{{ p.entity_name }}</span>
+                <strong>{{ p.name }}</strong>
+                <span class="text-muted ms-1">({{ p.node_count }} mind)</span>
+              </label>
+            </div>
+            {% else %}
+            <div class="text-muted small py-3 text-center">Belum ada project Mind Map.</div>
             {% endfor %}
           </div>
         </div>

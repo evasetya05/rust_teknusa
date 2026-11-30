@@ -8,6 +8,7 @@ pub mod kanban;
 pub mod leads;
 pub mod lean;
 pub mod ledger;
+pub mod mind_map;
 pub mod post_media;
 
 use axum::routing::{get, post};
@@ -232,6 +233,40 @@ pub fn build_router() -> Router<AppState> {
         .route("/gantt/milestone/:pk/delete/", post(gantt::milestone_delete))
         .route("/gantt/baseline/set/", post(gantt::baseline_set))
         .route("/gantt/baseline/clear/", post(gantt::baseline_clear))
+        // Mind Map
+        .route("/mind_map/", get(mind_map::project_list))
+        .route(
+            "/mind_map/project/create/",
+            get(mind_map::project_create_get).post(mind_map::project_create_post),
+        )
+        .route("/mind_map/project/:pk/", get(mind_map::project_detail))
+        .route(
+            "/mind_map/project/:pk/edit/",
+            get(mind_map::project_edit_get).post(mind_map::project_edit_post),
+        )
+        .route(
+            "/mind_map/project/:pk/delete/",
+            post(mind_map::project_delete_post),
+        )
+        .route(
+            "/mind_map/project/:pk/node/create/",
+            post(mind_map::node_create_post),
+        )
+        .route("/mind_map/node/:node_id/edit/", post(mind_map::node_edit_post))
+        .route("/mind_map/node/:node_id/move/", post(mind_map::node_move_post))
+        .route(
+            "/mind_map/node/:node_id/delete/",
+            post(mind_map::node_delete_post),
+        )
+        .route(
+            "/mind_map/project/:pk/edge/create/",
+            post(mind_map::edge_create_post),
+        )
+        .route("/mind_map/edge/:edge_id/edit/", post(mind_map::edge_edit_post))
+        .route(
+            "/mind_map/edge/:edge_id/delete/",
+            post(mind_map::edge_delete_post),
+        )
         // Agent AI & LLM
         .route("/agent/briefing/", get(agent::briefing_view))
         .route("/agent/llm/", get(agent::llm_status_view))

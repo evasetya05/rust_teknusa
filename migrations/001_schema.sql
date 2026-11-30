@@ -537,3 +537,59 @@ CREATE TABLE IF NOT EXISTS gantt_taskbaseline (
     CONSTRAINT gantt_bl_user_fk FOREIGN KEY (set_by_id) REFERENCES auth_user (id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS mind_map_project (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    name varchar(200) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_by_id INTEGER DEFAULT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT mind_map_proj_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
+    CONSTRAINT mind_map_proj_user_fk FOREIGN KEY (created_by_id) REFERENCES auth_user (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mind_map_project_users (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL,
+    user_id INTEGER NOT NULL,
+    CONSTRAINT mind_map_project_users_uniq UNIQUE (project_id, user_id),
+    CONSTRAINT mind_map_pu_proj_fk FOREIGN KEY (project_id) REFERENCES mind_map_project (id) ON DELETE CASCADE,
+    CONSTRAINT mind_map_pu_user_fk FOREIGN KEY (user_id) REFERENCES auth_user (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS mind_map_node (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL,
+    title varchar(200) NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    color varchar(20) NOT NULL DEFAULT '#3b82f6',
+    pos_x INTEGER NOT NULL DEFAULT 120,
+    pos_y INTEGER NOT NULL DEFAULT 120,
+    kanban_board_id BIGINT DEFAULT NULL,
+    kanban_task_id BIGINT DEFAULT NULL,
+    lead_id BIGINT DEFAULT NULL,
+    created_by_id INTEGER DEFAULT NULL,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT mind_map_node_proj_fk FOREIGN KEY (project_id) REFERENCES mind_map_project (id) ON DELETE CASCADE,
+    CONSTRAINT mind_map_node_board_fk FOREIGN KEY (kanban_board_id) REFERENCES kanban_board (id) ON DELETE SET NULL,
+    CONSTRAINT mind_map_node_task_fk FOREIGN KEY (kanban_task_id) REFERENCES kanban_task (id) ON DELETE SET NULL,
+    CONSTRAINT mind_map_node_lead_fk FOREIGN KEY (lead_id) REFERENCES leads_lead (id) ON DELETE SET NULL,
+    CONSTRAINT mind_map_node_user_fk FOREIGN KEY (created_by_id) REFERENCES auth_user (id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS mind_map_edge (
+    id BIGSERIAL PRIMARY KEY,
+    project_id BIGINT NOT NULL,
+    source_node_id BIGINT NOT NULL,
+    target_node_id BIGINT NOT NULL,
+    label varchar(120) NOT NULL DEFAULT '',
+    color varchar(20) NOT NULL DEFAULT '#64748b',
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT mind_map_edge_uniq UNIQUE (source_node_id, target_node_id),
+    CONSTRAINT mind_map_edge_proj_fk FOREIGN KEY (project_id) REFERENCES mind_map_project (id) ON DELETE CASCADE,
+    CONSTRAINT mind_map_edge_src_fk FOREIGN KEY (source_node_id) REFERENCES mind_map_node (id) ON DELETE CASCADE,
+    CONSTRAINT mind_map_edge_tgt_fk FOREIGN KEY (target_node_id) REFERENCES mind_map_node (id) ON DELETE CASCADE
+);
+

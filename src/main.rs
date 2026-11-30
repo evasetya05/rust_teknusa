@@ -108,6 +108,9 @@ mod tests {
             "dashboard/dashboard.html",
             "ledger/profitabilitas.html",
             "ledger/solvabilitas.html",
+            "mind_map/project_list.html",
+            "mind_map/project_form.html",
+            "mind_map/project_detail.html",
         ] {
             assert!(
                 names.contains(&required),
