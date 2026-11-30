@@ -16,9 +16,13 @@ use crate::state::AppState;
 use repository::{
     fetch_active_users, fetch_linkable_kanban_boards, fetch_linkable_kanban_tasks,
     fetch_linkable_leads, fetch_one_project, fetch_project_edges, fetch_project_nodes,
-    fetch_projects_for_user, user_can_access_project, user_is_project_admin,
+    fetch_projects_for_user, find_non_overlapping_pos, user_can_access_project,
+    user_is_project_admin,
 };
-use types::{first_val, opt_i64_str, parse_multi_form, EdgeForm, MoveNodeForm, NodeForm};
+use types::{
+    first_val, opt_i64_str, parse_multi_form, EdgeForm, MindEdgeView, MindNodeView, MoveNodeForm,
+    NodeForm, QuickCreateNodeForm, RenameNodeForm,
+};
 
 pub async fn project_list(State(state): State<AppState>, session: SessionContext) -> Response {
     let user = match session.require_auth_redirect() {
@@ -340,18 +344,25 @@ pub async fn node_create_post(
         form.color.trim()
     };
 
-    let existing_count: i64 = crate::db::pg_query_scalar(
-        "SELECT COUNT(*) FROM mind_map_node WHERE project_id = ?",
-    )
-    .bind(project_id)
-    .fetch_one(&state.db)
-    .await
-    .unwrap_or(0);
+    let existing_nodes = fetch_project_nodes(&state, project_id).await;
+    let existing_coords: Vec<(i32, i32)> =
+        existing_nodes.iter().map(|n| (n.pos_x, n.pos_y)).collect();
+    let connect_src_id = opt_i64_str(&form.connect_from_node_id);
 
-    let default_x = 120 + ((existing_count as i32 % 4) * 260);
-    let default_y = 100 + ((existing_count as i32 / 4) * 180);
-    let pos_x = form.pos_x.unwrap_or(default_x).max(20);
-    let pos_y = form.pos_y.unwrap_or(default_y).max(20);
+    let (pref_x, pref_y) = if let (Some(px), Some(py)) = (form.pos_x, form.pos_y) {
+        (px, py)
+    } else if let Some(src_id) = connect_src_id {
+        if let Some(parent) = existing_nodes.iter().find(|n| n.id == src_id) {
+            (parent.pos_x + 280, parent.pos_y)
+        } else {
+            (120 + ((existing_nodes.len() as i32 % 4) * 270), 100 + ((existing_nodes.len() as i32 / 4) * 145))
+        }
+    } else if let Some(last) = existing_nodes.last() {
+        (last.pos_x + 280, last.pos_y)
+    } else {
+        (120, 120)
+    };
+    let (pos_x, pos_y) = find_non_overlapping_pos(&existing_coords, pref_x, pref_y);
 
     let board_id = opt_i64_str(&form.kanban_board_id);
     let task_id = opt_i64_str(&form.kanban_task_id);
@@ -377,7 +388,7 @@ pub async fn node_create_post(
 
     if let Ok(ok) = res {
         let new_node_id: i64 = ok.get("id");
-        if let Some(src_id) = opt_i64_str(&form.connect_from_node_id) {
+        if let Some(src_id) = connect_src_id {
             if src_id != new_node_id {
                 let _ = crate::db::pg_query(
                     "INSERT INTO mind_map_edge (project_id, source_node_id, target_node_id, label, color, created_at)
@@ -407,6 +418,229 @@ pub async fn node_create_post(
         &session.payload,
         &format!("/mind_map/project/{}/", project_id),
     )
+}
+
+pub async fn node_quick_create_post(
+    State(state): State<AppState>,
+    session: SessionContext,
+    AxumPath(project_id): AxumPath<i64>,
+    Form(form): Form<QuickCreateNodeForm>,
+) -> Response {
+    let Some(user) = session.user.as_ref() else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "ok": false, "error": "Unauthorized" })),
+        )
+            .into_response();
+    };
+    if !user_can_access_project(&state, project_id, session.is_admin(), user.id).await {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false, "error": "Forbidden" })),
+        )
+            .into_response();
+    }
+
+    let existing_nodes = fetch_project_nodes(&state, project_id).await;
+    let existing_coords: Vec<(i32, i32)> =
+        existing_nodes.iter().map(|n| (n.pos_x, n.pos_y)).collect();
+
+    let sibling_node = form
+        .sibling_node_id
+        .and_then(|sid| existing_nodes.iter().find(|n| n.id == sid));
+
+    let resolved_parent_id: Option<i64> = if let Some(pid) = form.parent_node_id.filter(|&p| p > 0) {
+        Some(pid)
+    } else if let Some(sib) = sibling_node {
+        let parent_from_edge: Option<i64> = crate::db::pg_query_scalar(
+            "SELECT source_node_id FROM mind_map_edge WHERE project_id = ? AND target_node_id = ? ORDER BY id ASC LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(sib.id)
+        .fetch_optional(&state.db)
+        .await
+        .unwrap_or(None);
+        parent_from_edge.or(Some(sib.id))
+    } else {
+        existing_nodes.first().map(|n| n.id)
+    };
+
+    let (pref_x, pref_y) = if let Some(sib) = sibling_node {
+        if resolved_parent_id == Some(sib.id) {
+            (sib.pos_x + 280, sib.pos_y)
+        } else {
+            (sib.pos_x, sib.pos_y + 140)
+        }
+    } else if let Some(pid) = resolved_parent_id {
+        if let Some(pnode) = existing_nodes.iter().find(|n| n.id == pid) {
+            (pnode.pos_x + 280, pnode.pos_y)
+        } else {
+            (200, 180)
+        }
+    } else {
+        (200, 180)
+    };
+
+    let (pos_x, pos_y) = find_non_overlapping_pos(&existing_coords, pref_x, pref_y);
+    let title = if form.title.trim().is_empty() {
+        "Mind Baru".to_string()
+    } else {
+        form.title.trim().to_string()
+    };
+    let color = if !form.color.trim().is_empty() {
+        form.color.trim().to_string()
+    } else if let Some(sib) = sibling_node {
+        sib.color.clone()
+    } else {
+        "#3b82f6".to_string()
+    };
+
+    let res = crate::db::pg_query(
+        "INSERT INTO mind_map_node
+         (project_id, title, description, color, pos_x, pos_y, created_by_id, created_at, updated_at)
+         VALUES (?, ?, '', ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP) RETURNING id",
+    )
+    .bind(project_id)
+    .bind(&title)
+    .bind(&color)
+    .bind(pos_x)
+    .bind(pos_y)
+    .bind(user.id)
+    .fetch_one(&state.db)
+    .await;
+
+    let Ok(ok) = res else {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({ "ok": false, "error": "Gagal membuat Mind baru" })),
+        )
+            .into_response();
+    };
+    let new_node_id: i64 = ok.get("id");
+
+    let mut created_edge: Option<MindEdgeView> = None;
+    if let Some(src_id) = resolved_parent_id {
+        if src_id != new_node_id {
+            let edge_res = crate::db::pg_query(
+                "INSERT INTO mind_map_edge (project_id, source_node_id, target_node_id, label, color, created_at)
+                 VALUES (?, ?, ?, '', '#64748b', CURRENT_TIMESTAMP)
+                 ON CONFLICT (source_node_id, target_node_id) DO NOTHING
+                 RETURNING id",
+            )
+            .bind(project_id)
+            .bind(src_id)
+            .bind(new_node_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
+
+            if let Some(er) = edge_res {
+                let src_title = existing_nodes
+                    .iter()
+                    .find(|n| n.id == src_id)
+                    .map(|n| n.title.clone())
+                    .unwrap_or_default();
+                created_edge = Some(MindEdgeView {
+                    id: er.get("id"),
+                    project_id,
+                    source_node_id: src_id,
+                    source_title: src_title,
+                    target_node_id: new_node_id,
+                    target_title: title.clone(),
+                    label: String::new(),
+                    color: "#64748b".to_string(),
+                });
+            }
+        }
+    }
+
+    let _ = crate::db::pg_query(
+        "UPDATE mind_map_project SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    )
+    .bind(project_id)
+    .execute(&state.db)
+    .await;
+
+    let created_node = MindNodeView {
+        id: new_node_id,
+        project_id,
+        title,
+        description: String::new(),
+        color,
+        pos_x,
+        pos_y,
+        kanban_board_id: None,
+        kanban_board_name: String::new(),
+        kanban_task_id: None,
+        kanban_task_title: String::new(),
+        kanban_task_board_id: None,
+        lead_id: None,
+        lead_name: String::new(),
+        lead_company: String::new(),
+    };
+
+    Json(serde_json::json!({
+        "ok": true,
+        "node": created_node,
+        "edge": created_edge,
+        "parent_node_id": resolved_parent_id,
+    }))
+    .into_response()
+}
+
+pub async fn node_rename_post(
+    State(state): State<AppState>,
+    session: SessionContext,
+    AxumPath(node_id): AxumPath<i64>,
+    Form(form): Form<RenameNodeForm>,
+) -> Response {
+    let Some(user) = session.user.as_ref() else {
+        return (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "ok": false })),
+        )
+            .into_response();
+    };
+    let project_id: Option<i64> =
+        crate::db::pg_query_scalar("SELECT project_id FROM mind_map_node WHERE id = ? LIMIT 1")
+            .bind(node_id)
+            .fetch_optional(&state.db)
+            .await
+            .unwrap_or(None);
+
+    let Some(pid) = project_id else {
+        return (
+            StatusCode::NOT_FOUND,
+            Json(serde_json::json!({ "ok": false })),
+        )
+            .into_response();
+    };
+    if !user_can_access_project(&state, pid, session.is_admin(), user.id).await {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(serde_json::json!({ "ok": false })),
+        )
+            .into_response();
+    }
+
+    let title = form.title.trim();
+    if title.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "ok": false, "error": "Judul tidak boleh kosong" })),
+        )
+            .into_response();
+    }
+
+    let _ = crate::db::pg_query(
+        "UPDATE mind_map_node SET title = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    )
+    .bind(title)
+    .bind(node_id)
+    .execute(&state.db)
+    .await;
+
+    Json(serde_json::json!({ "ok": true, "title": title })).into_response()
 }
 
 pub async fn node_edit_post(

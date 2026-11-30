@@ -6,18 +6,57 @@
 .mindmap-viewport {
   position: relative;
   width: 100%;
-  height: 640px;
-  overflow: auto;
+  height: 660px;
+  overflow: hidden;
   background-color: #f8fafc;
   background-image: radial-gradient(#cbd5e1 1px, transparent 1px);
   background-size: 20px 20px;
   border: 1px solid #e2e8f0;
   border-radius: .75rem;
+  user-select: none;
+  cursor: default;
+}
+.mindmap-viewport.hand-mode {
+  cursor: grab;
+}
+.mindmap-viewport.panning {
+  cursor: grabbing !important;
+}
+.mindmap-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid #cbd5e1;
+  border-radius: .5rem;
+  padding: .35rem .5rem;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, .08);
+}
+.mindmap-hint-bar {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #cbd5e1;
+  border-radius: .5rem;
+  padding: .25rem .6rem;
+  font-size: .75rem;
+  color: #475569;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .06);
 }
 .mindmap-stage {
-  position: relative;
-  min-width: 1800px;
-  min-height: 1100px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3200px;
+  height: 2200px;
+  transform-origin: 0 0;
 }
 .mindmap-svg {
   position: absolute;
@@ -32,33 +71,80 @@
   position: absolute;
   width: 230px;
   background: #ffffff;
-  border: 1px solid #dbe2ea;
+  border: 2px solid #dbe2ea;
   border-radius: .6rem;
   box-shadow: 0 4px 12px rgba(15, 23, 42, .08);
   z-index: 2;
   user-select: none;
   cursor: pointer;
-  transition: box-shadow .15s, transform .1s;
+  transition: box-shadow .15s, border-color .15s;
 }
 .mind-node:hover {
   box-shadow: 0 8px 20px rgba(37, 99, 235, .18);
+}
+.mind-node.selected {
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, .28), 0 8px 20px rgba(37, 99, 235, .18);
+  z-index: 5;
 }
 .mind-node.dragging {
   cursor: grabbing;
   box-shadow: 0 12px 26px rgba(15, 23, 42, .22);
   opacity: .95;
+  z-index: 10;
 }
 .mind-node-header {
-  padding: .45rem .65rem;
-  border-top-left-radius: .55rem;
-  border-top-right-radius: .55rem;
+  padding: .42rem .55rem;
+  border-top-left-radius: .48rem;
+  border-top-right-radius: .48rem;
   color: #fff;
   font-weight: 600;
-  font-size: .86rem;
+  font-size: .85rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  gap: .4rem;
+  gap: .35rem;
+}
+.mind-node-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mind-inline-input {
+  width: 100%;
+  border: none;
+  border-radius: .25rem;
+  padding: .1rem .35rem;
+  font-size: .84rem;
+  font-weight: 600;
+  color: #0f172a;
+  background: #ffffff;
+  outline: 2px solid #93c5fd;
+}
+.mind-node-actions {
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  flex-shrink: 0;
+}
+.mind-node-edit-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  width: 24px;
+  height: 24px;
+  border-radius: .35rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: .72rem;
+  cursor: pointer;
+  transition: background .15s;
+}
+.mind-node-edit-btn:hover {
+  background: rgba(255, 255, 255, 0.4);
 }
 .mind-node-body {
   padding: .55rem .65rem;
@@ -77,6 +163,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  text-decoration: none;
+}
+.mind-link-pill:hover {
+  filter: brightness(0.95);
 }
 </style>
 {% endblock %}
@@ -124,13 +214,44 @@
 
 <div class="alert alert-light border py-2 px-3 small d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
   <div>
-    <i class="fas fa-hand-pointer text-primary me-1"></i>
-    <strong>Tips:</strong> Geser (drag) kotak Mind untuk mengatur posisi; <strong>klik kotak Mind</strong> untuk melihat pilihan buka <strong>Kanban Board</strong>, <strong>Task</strong>, atau <strong>Lead</strong> yang terhubung, menambah cabang, maupun mengedit Mind.
+    <i class="fas fa-keyboard text-primary me-1"></i>
+    <strong>Pintasan:</strong> Klik kotak Mind untuk memilihnya lalu tekan <kbd>Enter</kbd> untuk membuat Mind baru dengan parent yang sama &amp; langsung ketik namanya. Klik ikon kecil <span class="badge bg-secondary"><i class="fas fa-pen"></i></span> pada kotak Mind untuk mengedit detail &amp; link.
   </div>
-  <span class="text-muted">{{ nodes | length }} Mind • {{ edges | length }} Konektor</span>
+  <span class="text-muted"><span id="mind-count-label">{{ nodes | length }}</span> Mind • <span id="edge-count-label">{{ edges | length }}</span> Konektor</span>
 </div>
 
-<div class="mindmap-viewport mb-4" id="mindmap-viewport">
+<div class="mindmap-viewport mb-4" id="mindmap-viewport" tabindex="0" data-project-id="{{ project.id }}">
+  <!-- Floating Zoom & Hand Tool Controls -->
+  <div class="mindmap-toolbar" id="mindmap-toolbar">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Mode Kursor">
+      <button type="button" class="btn btn-primary" id="btn-tool-pointer" title="Mode Pilih &amp; Geser Mind Box">
+        <i class="fas fa-mouse-pointer me-1"></i> Pilih
+      </button>
+      <button type="button" class="btn btn-outline-secondary" id="btn-tool-hand" title="Hand Tool - Geser Layar Kanvas (atau tahan Spasi)">
+        <i class="fas fa-hand-paper me-1"></i> Hand Tool
+      </button>
+    </div>
+    <div class="vr mx-1"></div>
+    <div class="btn-group btn-group-sm" role="group" aria-label="Kontrol Zoom">
+      <button type="button" class="btn btn-outline-secondary" id="btn-zoom-out" title="Zoom Out (-)">
+        <i class="fas fa-search-minus"></i>
+      </button>
+      <button type="button" class="btn btn-outline-secondary font-monospace" id="btn-zoom-reset" title="Reset Zoom 100%" style="min-width: 58px;">
+        100%
+      </button>
+      <button type="button" class="btn btn-outline-secondary" id="btn-zoom-in" title="Zoom In (+)">
+        <i class="fas fa-search-plus"></i>
+      </button>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="btn-zoom-fit" title="Tengahkan Semua Mind Box">
+      <i class="fas fa-compress-arrows-alt me-1"></i> Fit Layar
+    </button>
+  </div>
+
+  <div class="mindmap-hint-bar">
+    <span id="selected-node-indicator">Pilih kotak Mind lalu tekan <strong>Enter</strong> untuk tambah saudara (parent sama), atau <strong>Double-klik judul</strong> untuk ganti nama cepat.</span>
+  </div>
+
   <div class="mindmap-stage" id="mindmap-stage">
     <svg class="mindmap-svg" id="mindmap-svg">
       <defs>
@@ -145,32 +266,41 @@
     <div class="mind-node"
          id="mind-node-{{ n.id }}"
          data-node-id="{{ n.id }}"
+         data-node-title="{{ n.title }}"
+         data-node-color="{{ n.color }}"
          style="left: {{ n.pos_x }}px; top: {{ n.pos_y }}px;">
       <div class="mind-node-header" style="background-color: {{ n.color }};">
-        <span class="text-truncate" title="{{ n.title }}">{{ n.title }}</span>
-        <i class="fas fa-arrows-alt small opacity-75" title="Geser posisi"></i>
+        <span class="mind-node-title" title="{{ n.title }}">{{ n.title }}</span>
+        <div class="mind-node-actions">
+          <button type="button"
+                  class="mind-node-edit-btn"
+                  data-node-id="{{ n.id }}"
+                  title="Edit Detail &amp; Tautan Mind">
+            <i class="fas fa-pen"></i>
+          </button>
+        </div>
       </div>
       <div class="mind-node-body">
         {% if n.description %}
-        <div class="text-muted mb-1" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ n.description }}</div>
+        <div class="text-muted mb-1 mind-node-desc" style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;">{{ n.description }}</div>
         {% else %}
-        <div class="text-muted fst-italic mb-1">Klik untuk detail &amp; link</div>
+        <div class="text-muted fst-italic mb-1 mind-node-desc" style="font-size:0.72rem;">Klik ikon <i class="fas fa-pen"></i> untuk detail &amp; link</div>
         {% endif %}
-        <div class="d-flex flex-wrap">
+        <div class="d-flex flex-wrap mind-node-links">
           {% if n.kanban_board_id %}
-          <span class="mind-link-pill bg-primary bg-opacity-10 text-primary border border-primary-subtle" title="Kanban Board: {{ n.kanban_board_name }}">
+          <a href="/kanban/board/{{ n.kanban_board_id }}/" class="mind-link-pill bg-primary bg-opacity-10 text-primary border border-primary-subtle" title="Buka Kanban Board: {{ n.kanban_board_name }}">
             <i class="fas fa-columns"></i> {{ n.kanban_board_name }}
-          </span>
+          </a>
           {% endif %}
           {% if n.kanban_task_id %}
-          <span class="mind-link-pill bg-success bg-opacity-10 text-success border border-success-subtle" title="Kanban Task: {{ n.kanban_task_title }}">
+          <a href="/kanban/task/{{ n.kanban_task_id }}/edit/" class="mind-link-pill bg-success bg-opacity-10 text-success border border-success-subtle" title="Buka Kanban Task: {{ n.kanban_task_title }}">
             <i class="fas fa-tasks"></i> {{ n.kanban_task_title }}
-          </span>
+          </a>
           {% endif %}
           {% if n.lead_id %}
-          <span class="mind-link-pill bg-warning bg-opacity-25 text-dark border border-warning-subtle" title="Lead: {{ n.lead_name }}">
+          <a href="/leads/lead/{{ n.lead_id }}/" class="mind-link-pill bg-warning bg-opacity-25 text-dark border border-warning-subtle" title="Buka Lead: {{ n.lead_name }}">
             <i class="fas fa-user-tie"></i> {{ n.lead_name }}
-          </span>
+          </a>
           {% endif %}
         </div>
       </div>
@@ -182,7 +312,7 @@
 <!-- Daftar Konektor Antar Mind (CRUD) -->
 <div class="card border-0 shadow-sm">
   <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
-    <span class="fw-bold small"><i class="fas fa-bezier-curve text-primary me-1"></i>Daftar Konektor Antar Mind ({{ edges | length }})</span>
+    <span class="fw-bold small"><i class="fas fa-bezier-curve text-primary me-1"></i>Daftar Konektor Antar Mind (<span id="edge-table-count">{{ edges | length }}</span>)</span>
     <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-bs-toggle="modal" data-bs-target="#modal-add-edge">
       <i class="fas fa-plus me-1"></i> Tambah Konektor
     </button>
@@ -199,10 +329,10 @@
             <th class="pe-3 text-end">Aksi</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody id="edges-table-body">
           {% for ed in edges %}
-          <tr>
-            <td class="ps-3 fw-semibold">{{ ed.source_title }}</td>
+          <tr id="edge-row-{{ ed.id }}">
+            <td class="ps-3 fw-semibold edge-src-title" data-node-id="{{ ed.source_node_id }}">{{ ed.source_title }}</td>
             <td>
               {% if ed.label %}
               <span class="badge bg-light text-dark border">{{ ed.label }}</span>
@@ -210,21 +340,21 @@
               <span class="text-muted">→</span>
               {% endif %}
             </td>
-            <td class="fw-semibold">{{ ed.target_title }}</td>
+            <td class="fw-semibold edge-tgt-title" data-node-id="{{ ed.target_node_id }}">{{ ed.target_title }}</td>
             <td><span class="badge" style="background-color: {{ ed.color }};">{{ ed.color }}</span></td>
             <td class="pe-3 text-end text-nowrap">
-              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-bs-toggle="modal" data-bs-target="#modal-edit-edge-{{ ed.id }}">
-                <i class="fas fa-edit"></i> Edit
+              <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-bs-toggle="modal" data-bs-target="#modal-edit-edge-{{ ed.id }}" title="Edit Konektor">
+                <i class="fas fa-pen"></i>
               </button>
               <form method="post" action="/mind_map/edge/{{ ed.id }}/delete/" class="d-inline" onsubmit="return confirm('Hapus konektor ini?');">
-                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2">
+                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Hapus Konektor">
                   <i class="fas fa-trash"></i>
                 </button>
               </form>
             </td>
           </tr>
           {% else %}
-          <tr>
+          <tr id="edges-empty-row">
             <td colspan="5" class="text-center py-3 text-muted">Belum ada konektor antar Mind.</td>
           </tr>
           {% endfor %}
@@ -234,14 +364,15 @@
   </div>
 </div>
 
-<!-- Modal Klik Mind Box: Pilihan Buka Link (Board / Task / Lead), Cabang Baru & Edit Mind -->
+<!-- Container Modal Edit Mind Box -->
+<div id="node-modals-container">
 {% for n in nodes %}
 <div class="modal fade" id="modal-node-{{ n.id }}" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
       <div class="modal-header" style="border-top: 5px solid {{ n.color }};">
         <div>
-          <h5 class="modal-title fw-bold mb-0">{{ n.title }}</h5>
+          <h5 class="modal-title fw-bold mb-0 modal-node-heading">{{ n.title }}</h5>
           <small class="text-muted">Pilihan Tautan &amp; Pengaturan Mind</small>
         </div>
         <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
@@ -281,9 +412,7 @@
             <span class="small text-muted">Ingin membuat cabang Mind baru yang terhubung dari Mind ini?</span>
             <button type="button"
                     class="btn btn-sm btn-outline-primary btn-branch-from-node"
-                    data-node-id="{{ n.id }}"
-                    data-pos-x="{{ n.pos_x + 270 }}"
-                    data-pos-y="{{ n.pos_y }}">
+                    data-node-id="{{ n.id }}">
               <i class="fas fa-code-branch me-1"></i> + Tambah Cabang Mind
             </button>
           </div>
@@ -294,7 +423,7 @@
           <div class="row g-3">
             <div class="col-md-8">
               <label class="form-label small fw-bold">Judul Mind *</label>
-              <input type="text" name="title" class="form-control form-control-sm" required value="{{ n.title }}">
+              <input type="text" name="title" class="form-control form-control-sm modal-node-title-input" required value="{{ n.title }}">
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold">Warna Kotak</label>
@@ -342,14 +471,15 @@
             </div>
           </div>
         </form>
-        <form id="delete-node-form-{{ n.id }}" method="post" action="/mind_map/node/{{ n.id }}/delete/" onsubmit="return confirm('Hapus Mind {{ n.title }}?');"></form>
+        <form id="delete-node-form-{{ n.id }}" method="post" action="/mind_map/node/{{ n.id }}/delete/" onsubmit="return confirm('Hapus Mind ini?');"></form>
       </div>
     </div>
   </div>
 </div>
 {% endfor %}
+</div>
 
-<!-- Modal Tambah Mind Baru -->
+<!-- Modal Tambah Mind Baru (Dipertahankan) -->
 <div class="modal fade" id="modal-add-node" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog modal-lg">
     <div class="modal-content">
@@ -376,7 +506,7 @@
             </div>
             <div class="col-md-6">
               <label class="form-label small fw-bold">Hubungkan dari Mind (Opsional)</label>
-              <select name="connect_from_node_id" id="add-node-connect-from" class="form-select form-select-sm">
+              <select name="connect_from_node_id" id="add-node-connect-from" class="form-select form-select-sm js-node-select">
                 <option value="">-- Tanpa Konektor Awal --</option>
                 {% for n in nodes %}
                 <option value="{{ n.id }}">{{ n.title }}</option>
@@ -389,7 +519,7 @@
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold"><i class="fas fa-columns text-primary me-1"></i>Link Kanban Board</label>
-              <select name="kanban_board_id" class="form-select form-select-sm">
+              <select name="kanban_board_id" id="tpl-kanban-boards" class="form-select form-select-sm">
                 <option value="">-- Tidak Dilinkkan --</option>
                 {% for b in kanban_boards %}
                 <option value="{{ b.id }}">{{ b.name }}</option>
@@ -398,7 +528,7 @@
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold"><i class="fas fa-tasks text-success me-1"></i>Link Kanban Task</label>
-              <select name="kanban_task_id" class="form-select form-select-sm">
+              <select name="kanban_task_id" id="tpl-kanban-tasks" class="form-select form-select-sm">
                 <option value="">-- Tidak Dilinkkan --</option>
                 {% for t in kanban_tasks %}
                 <option value="{{ t.id }}">[{{ t.board_name }}] {{ t.title }}</option>
@@ -407,7 +537,7 @@
             </div>
             <div class="col-md-4">
               <label class="form-label small fw-bold"><i class="fas fa-user-tie text-warning me-1"></i>Link Lead</label>
-              <select name="lead_id" class="form-select form-select-sm">
+              <select name="lead_id" id="tpl-leads-list" class="form-select form-select-sm">
                 <option value="">-- Tidak Dilinkkan --</option>
                 {% for l in leads_list %}
                 <option value="{{ l.id }}">{{ l.name }}{% if l.company %} ({{ l.company }}){% endif %}</option>
@@ -425,7 +555,7 @@
   </div>
 </div>
 
-<!-- Modal Tambah Konektor Antar Mind -->
+<!-- Modal Tambah Konektor Antar Mind (Dipertahankan) -->
 <div class="modal fade" id="modal-add-edge" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
     <div class="modal-content">
@@ -437,7 +567,7 @@
         <div class="modal-body">
           <div class="mb-3">
             <label class="form-label small fw-bold">Mind Asal *</label>
-            <select name="source_node_id" class="form-select form-select-sm" required>
+            <select name="source_node_id" class="form-select form-select-sm js-node-select" required>
               {% for n in nodes %}
               <option value="{{ n.id }}">{{ n.title }}</option>
               {% endfor %}
@@ -445,7 +575,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label small fw-bold">Mind Tujuan *</label>
-            <select name="target_node_id" class="form-select form-select-sm" required>
+            <select name="target_node_id" class="form-select form-select-sm js-node-select" required>
               {% for n in nodes %}
               <option value="{{ n.id }}" {% if loop.index == 2 %}selected{% endif %}>{{ n.title }}</option>
               {% endfor %}
@@ -471,7 +601,8 @@
   </div>
 </div>
 
-<!-- Modal Edit Konektor -->
+<!-- Modal Edit Konektor (Dipertahankan) -->
+<div id="edge-modals-container">
 {% for ed in edges %}
 <div class="modal fade" id="modal-edit-edge-{{ ed.id }}" tabindex="-1" aria-hidden="true">
   <div class="modal-dialog">
@@ -484,7 +615,7 @@
         <div class="modal-body">
           <div class="mb-3">
             <label class="form-label small fw-bold">Mind Asal *</label>
-            <select name="source_node_id" class="form-select form-select-sm" required>
+            <select name="source_node_id" class="form-select form-select-sm js-node-select" required>
               {% for n in nodes %}
               <option value="{{ n.id }}" {% if n.id == ed.source_node_id %}selected{% endif %}>{{ n.title }}</option>
               {% endfor %}
@@ -492,7 +623,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label small fw-bold">Mind Tujuan *</label>
-            <select name="target_node_id" class="form-select form-select-sm" required>
+            <select name="target_node_id" class="form-select form-select-sm js-node-select" required>
               {% for n in nodes %}
               <option value="{{ n.id }}" {% if n.id == ed.target_node_id %}selected{% endif %}>{{ n.title }}</option>
               {% endfor %}
@@ -518,6 +649,7 @@
   </div>
 </div>
 {% endfor %}
+</div>
 
 <script id="mindmap-edges-data" type="application/json">{{ edges_json | safe }}</script>
 {% endblock %}
@@ -525,16 +657,156 @@
 {% block page_js %}
 <script>
 (function () {
+  const viewport = document.getElementById('mindmap-viewport');
+  const stage = document.getElementById('mindmap-stage');
   const edgesDataEl = document.getElementById('mindmap-edges-data');
   const edgesLayer = document.getElementById('mindmap-edges-layer');
-  const stage = document.getElementById('mindmap-stage');
-  if (!edgesDataEl || !edgesLayer || !stage) return;
+  if (!viewport || !stage || !edgesDataEl || !edgesLayer) return;
 
+  const projectId = viewport.dataset.projectId;
   let edges = [];
   try {
     edges = JSON.parse(edgesDataEl.textContent || '[]');
   } catch (_) {
     edges = [];
+  }
+
+  let zoom = 1.0;
+  const MIN_ZOOM = 0.35;
+  const MAX_ZOOM = 2.0;
+  let panX = 0;
+  let panY = 0;
+  let handMode = false;
+  let spacePressed = false;
+  let isPanning = false;
+  let panStartMouseX = 0;
+  let panStartMouseY = 0;
+  let panStartX = 0;
+  let panStartY = 0;
+
+  let selectedNodeId = null;
+  let isEditingInline = false;
+  let isCreatingNode = false;
+
+  const btnToolPointer = document.getElementById('btn-tool-pointer');
+  const btnToolHand = document.getElementById('btn-tool-hand');
+  const btnZoomIn = document.getElementById('btn-zoom-in');
+  const btnZoomOut = document.getElementById('btn-zoom-out');
+  const btnZoomReset = document.getElementById('btn-zoom-reset');
+  const btnZoomFit = document.getElementById('btn-zoom-fit');
+  const selectedIndicator = document.getElementById('selected-node-indicator');
+
+  function escHtml(v) {
+    return String(v == null ? '' : v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function applyTransform() {
+    stage.style.transform = 'translate(' + Math.round(panX) + 'px, ' + Math.round(panY) + 'px) scale(' + zoom.toFixed(3) + ')';
+    if (btnZoomReset) {
+      btnZoomReset.textContent = Math.round(zoom * 100) + '%';
+    }
+  }
+
+  function setHandMode(active) {
+    handMode = active;
+    viewport.classList.toggle('hand-mode', handMode || spacePressed);
+    if (btnToolHand && btnToolPointer) {
+      btnToolHand.className = handMode ? 'btn btn-primary' : 'btn btn-outline-secondary';
+      btnToolPointer.className = handMode ? 'btn btn-outline-secondary' : 'btn btn-primary';
+    }
+  }
+
+  function zoomAroundPoint(newZoom, clientX, clientY) {
+    const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, newZoom));
+    const rect = viewport.getBoundingClientRect();
+    const vx = clientX - rect.left;
+    const vy = clientY - rect.top;
+    const stageX = (vx - panX) / zoom;
+    const stageY = (vy - panY) / zoom;
+    zoom = clamped;
+    panX = vx - stageX * zoom;
+    panY = vy - stageY * zoom;
+    applyTransform();
+  }
+
+  if (btnToolPointer) {
+    btnToolPointer.addEventListener('click', function () { setHandMode(false); });
+  }
+  if (btnToolHand) {
+    btnToolHand.addEventListener('click', function () { setHandMode(true); });
+  }
+  if (btnZoomIn) {
+    btnZoomIn.addEventListener('click', function () {
+      const rect = viewport.getBoundingClientRect();
+      zoomAroundPoint(zoom + 0.15, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+  }
+  if (btnZoomOut) {
+    btnZoomOut.addEventListener('click', function () {
+      const rect = viewport.getBoundingClientRect();
+      zoomAroundPoint(zoom - 0.15, rect.left + rect.width / 2, rect.top + rect.height / 2);
+    });
+  }
+  if (btnZoomReset) {
+    btnZoomReset.addEventListener('click', function () {
+      zoom = 1.0;
+      panX = 0;
+      panY = 0;
+      applyTransform();
+    });
+  }
+  if (btnZoomFit) {
+    btnZoomFit.addEventListener('click', function () {
+      const nodeEls = document.querySelectorAll('.mind-node');
+      if (nodeEls.length === 0) return;
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      nodeEls.forEach(function (el) {
+        const x = parseFloat(el.style.left) || 0;
+        const y = parseFloat(el.style.top) || 0;
+        const w = el.offsetWidth || 230;
+        const h = el.offsetHeight || 90;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x + w > maxX) maxX = x + w;
+        if (y + h > maxY) maxY = y + h;
+      });
+      const pad = 80;
+      const contentW = Math.max(300, maxX - minX + pad * 2);
+      const contentH = Math.max(200, maxY - minY + pad * 2);
+      const vw = viewport.clientWidth;
+      const vh = viewport.clientHeight;
+      zoom = Math.min(1.2, Math.max(MIN_ZOOM, Math.min(vw / contentW, vh / contentH)));
+      panX = (vw - (maxX - minX) * zoom) / 2 - minX * zoom;
+      panY = (vh - (maxY - minY) * zoom) / 2 - minY * zoom;
+      applyTransform();
+    });
+  }
+
+  viewport.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    zoomAroundPoint(zoom + delta, e.clientX, e.clientY);
+  }, { passive: false });
+
+  function selectNode(nodeId) {
+    selectedNodeId = nodeId ? Number(nodeId) : null;
+    document.querySelectorAll('.mind-node').forEach(function (el) {
+      el.classList.toggle('selected', Number(el.dataset.nodeId) === selectedNodeId);
+    });
+    if (selectedIndicator) {
+      if (selectedNodeId) {
+        const el = document.getElementById('mind-node-' + selectedNodeId);
+        const t = el ? (el.dataset.nodeTitle || 'Mind') : 'Mind';
+        selectedIndicator.innerHTML = 'Mind terpilih: <strong>' + escHtml(t) + '</strong> — Tekan <kbd>Enter</kbd> untuk tambah Mind baru (parent sama), atau klik ikon <i class="fas fa-pen"></i> untuk edit detail.';
+      } else {
+        selectedIndicator.innerHTML = 'Pilih kotak Mind lalu tekan <strong>Enter</strong> untuk tambah saudara (parent sama), atau klik ikon <i class="fas fa-pen"></i> untuk edit detail.';
+      }
+    }
   }
 
   function getNodeBox(nodeId) {
@@ -598,17 +870,155 @@
     });
   }
 
-  document.querySelectorAll('.mind-node').forEach(function (nodeEl) {
+  function openNodeEditModal(nodeId) {
+    const modalEl = document.getElementById('modal-node-' + nodeId);
+    if (modalEl && window.bootstrap && window.bootstrap.Modal) {
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+  }
+
+  function startInlineRename(nodeId, selectAllText) {
+    const nodeEl = document.getElementById('mind-node-' + nodeId);
+    if (!nodeEl) return;
+    const titleSpan = nodeEl.querySelector('.mind-node-title');
+    if (!titleSpan || nodeEl.querySelector('.mind-inline-input')) return;
+
+    isEditingInline = true;
+    const currentTitle = nodeEl.dataset.nodeTitle || titleSpan.textContent.trim();
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'mind-inline-input';
+    input.value = currentTitle;
+
+    titleSpan.style.display = 'none';
+    titleSpan.parentNode.insertBefore(input, titleSpan);
+    input.focus();
+    if (selectAllText) {
+      input.select();
+    }
+
+    let finished = false;
+    function finishRename(save) {
+      if (finished) return;
+      finished = true;
+      isEditingInline = false;
+      const newTitle = (input.value || '').trim() || currentTitle;
+      if (input.parentNode) {
+        input.parentNode.removeChild(input);
+      }
+      titleSpan.style.display = '';
+
+      if (save && newTitle !== currentTitle) {
+        titleSpan.textContent = newTitle;
+        titleSpan.title = newTitle;
+        nodeEl.dataset.nodeTitle = newTitle;
+
+        const modalEl = document.getElementById('modal-node-' + nodeId);
+        if (modalEl) {
+          const h = modalEl.querySelector('.modal-node-heading');
+          if (h) h.textContent = newTitle;
+          const inp = modalEl.querySelector('.modal-node-title-input');
+          if (inp) inp.value = newTitle;
+        }
+        document.querySelectorAll('.js-node-select option[value="' + nodeId + '"]').forEach(function (opt) {
+          opt.textContent = newTitle;
+        });
+        document.querySelectorAll('.edge-src-title[data-node-id="' + nodeId + '"], .edge-tgt-title[data-node-id="' + nodeId + '"]').forEach(function (td) {
+          td.textContent = newTitle;
+        });
+
+        const body = new URLSearchParams({ title: newTitle });
+        fetch('/mind_map/node/' + nodeId + '/rename/', {
+          method: 'POST',
+          body: body,
+          credentials: 'same-origin'
+        });
+      }
+      selectNode(nodeId);
+      viewport.focus();
+    }
+
+    input.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+    input.addEventListener('click', function (e) { e.stopPropagation(); });
+    input.addEventListener('keydown', function (e) {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        finishRename(true);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finishRename(false);
+      }
+    });
+    input.addEventListener('blur', function () {
+      finishRename(true);
+    });
+  }
+
+  function bindBranchButton(btn) {
+    btn.addEventListener('click', function () {
+      const fromId = btn.dataset.nodeId;
+      const curModal = document.getElementById('modal-node-' + fromId);
+      if (curModal && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(curModal).hide();
+      }
+      const selectEl = document.getElementById('add-node-connect-from');
+      if (selectEl) selectEl.value = fromId;
+      const pxEl = document.getElementById('add-node-pos-x');
+      const pyEl = document.getElementById('add-node-pos-y');
+      if (pxEl) pxEl.value = '';
+      if (pyEl) pyEl.value = '';
+      const addModal = document.getElementById('modal-add-node');
+      if (addModal && window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(addModal).show();
+      }
+    });
+  }
+
+  function bindNodeElement(nodeEl) {
     let dragging = false;
     let moved = false;
     let startMouseX = 0;
     let startMouseY = 0;
     let startLeft = 0;
     let startTop = 0;
-    const nodeId = nodeEl.dataset.nodeId;
+    const nodeId = Number(nodeEl.dataset.nodeId);
+
+    const editBtn = nodeEl.querySelector('.mind-node-edit-btn');
+    if (editBtn) {
+      editBtn.addEventListener('mousedown', function (e) {
+        e.stopPropagation();
+      });
+      editBtn.addEventListener('click', function (e) {
+        e.stopPropagation();
+        selectNode(nodeId);
+        openNodeEditModal(nodeId);
+      });
+    }
+
+    nodeEl.querySelectorAll('.mind-link-pill').forEach(function (linkEl) {
+      linkEl.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+      linkEl.addEventListener('click', function (e) { e.stopPropagation(); });
+    });
+
+    const titleSpan = nodeEl.querySelector('.mind-node-title');
+    if (titleSpan) {
+      titleSpan.addEventListener('dblclick', function (e) {
+        e.stopPropagation();
+        selectNode(nodeId);
+        startInlineRename(nodeId, true);
+      });
+    }
 
     nodeEl.addEventListener('mousedown', function (e) {
       if (e.button !== 0) return;
+      if (handMode || spacePressed) return;
+      if (e.target.closest('.mind-node-edit-btn') || e.target.closest('.mind-inline-input') || e.target.closest('.mind-link-pill')) {
+        return;
+      }
+      e.stopPropagation();
+      selectNode(nodeId);
+      viewport.focus();
       dragging = true;
       moved = false;
       startMouseX = e.clientX;
@@ -620,9 +1030,9 @@
 
     window.addEventListener('mousemove', function (e) {
       if (!dragging) return;
-      const dx = e.clientX - startMouseX;
-      const dy = e.clientY - startMouseY;
-      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+      const dx = (e.clientX - startMouseX) / zoom;
+      const dy = (e.clientY - startMouseY) / zoom;
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
         moved = true;
       }
       if (moved) {
@@ -647,42 +1057,249 @@
           body: body,
           credentials: 'same-origin'
         });
-      } else {
-        const modalEl = document.getElementById('modal-node-' + nodeId);
-        if (modalEl && window.bootstrap && window.bootstrap.Modal) {
-          window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
-        }
       }
     });
+  }
+
+  function createDynamicNodeModal(node) {
+    const container = document.getElementById('node-modals-container');
+    if (!container) return;
+    const boardsHtml = document.getElementById('tpl-kanban-boards') ? document.getElementById('tpl-kanban-boards').innerHTML : '<option value="">-- Tidak Dilinkkan --</option>';
+    const tasksHtml = document.getElementById('tpl-kanban-tasks') ? document.getElementById('tpl-kanban-tasks').innerHTML : '<option value="">-- Tidak Dilinkkan --</option>';
+    const leadsHtml = document.getElementById('tpl-leads-list') ? document.getElementById('tpl-leads-list').innerHTML : '<option value="">-- Tidak Dilinkkan --</option>';
+
+    const wrapper = document.createElement('div');
+    wrapper.innerHTML =
+      '<div class="modal fade" id="modal-node-' + node.id + '" tabindex="-1" aria-hidden="true">' +
+        '<div class="modal-dialog modal-lg">' +
+          '<div class="modal-content">' +
+            '<div class="modal-header" style="border-top: 5px solid ' + escHtml(node.color) + ';">' +
+              '<div>' +
+                '<h5 class="modal-title fw-bold mb-0 modal-node-heading">' + escHtml(node.title) + '</h5>' +
+                '<small class="text-muted">Pilihan Tautan &amp; Pengaturan Mind</small>' +
+              '</div>' +
+              '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>' +
+            '</div>' +
+            '<div class="modal-body">' +
+              '<div class="p-3 mb-3 rounded bg-light border">' +
+                '<div class="small fw-bold text-uppercase text-muted mb-2"><i class="fas fa-external-link-alt me-1"></i>Pilihan Tautan Terkait (Klik untuk Membuka)</div>' +
+                '<div class="d-flex flex-wrap gap-2">' +
+                  '<span class="text-muted small fst-italic">Mind ini belum dilinkkan ke Kanban Board, Task, atau Lead. Pilih tautannya pada form di bawah.</span>' +
+                '</div>' +
+                '<div class="mt-3 pt-2 border-top d-flex justify-content-between align-items-center">' +
+                  '<span class="small text-muted">Ingin membuat cabang Mind baru yang terhubung dari Mind ini?</span>' +
+                  '<button type="button" class="btn btn-sm btn-outline-primary btn-branch-from-node" data-node-id="' + node.id + '">' +
+                    '<i class="fas fa-code-branch me-1"></i> + Tambah Cabang Mind' +
+                  '</button>' +
+                '</div>' +
+              '</div>' +
+              '<form method="post" action="/mind_map/node/' + node.id + '/edit/">' +
+                '<div class="row g-3">' +
+                  '<div class="col-md-8">' +
+                    '<label class="form-label small fw-bold">Judul Mind *</label>' +
+                    '<input type="text" name="title" class="form-control form-control-sm modal-node-title-input" required value="' + escHtml(node.title) + '">' +
+                  '</div>' +
+                  '<div class="col-md-4">' +
+                    '<label class="form-label small fw-bold">Warna Kotak</label>' +
+                    '<input type="color" name="color" class="form-control form-control-sm form-control-color w-100" value="' + escHtml(node.color) + '">' +
+                  '</div>' +
+                  '<div class="col-12">' +
+                    '<label class="form-label small fw-bold">Deskripsi / Catatan Mind</label>' +
+                    '<textarea name="description" class="form-control form-control-sm" rows="2"></textarea>' +
+                  '</div>' +
+                  '<div class="col-md-4">' +
+                    '<label class="form-label small fw-bold"><i class="fas fa-columns text-primary me-1"></i>Link Kanban Board</label>' +
+                    '<select name="kanban_board_id" class="form-select form-select-sm">' + boardsHtml + '</select>' +
+                  '</div>' +
+                  '<div class="col-md-4">' +
+                    '<label class="form-label small fw-bold"><i class="fas fa-tasks text-success me-1"></i>Link Kanban Task</label>' +
+                    '<select name="kanban_task_id" class="form-select form-select-sm">' + tasksHtml + '</select>' +
+                  '</div>' +
+                  '<div class="col-md-4">' +
+                    '<label class="form-label small fw-bold"><i class="fas fa-user-tie text-warning me-1"></i>Link Lead</label>' +
+                    '<select name="lead_id" class="form-select form-select-sm">' + leadsHtml + '</select>' +
+                  '</div>' +
+                '</div>' +
+                '<div class="d-flex justify-content-between align-items-center mt-4 pt-3 border-top">' +
+                  '<button type="submit" form="delete-node-form-' + node.id + '" class="btn btn-outline-danger btn-sm"><i class="fas fa-trash me-1"></i> Hapus Mind</button>' +
+                  '<div class="d-flex gap-2">' +
+                    '<button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Tutup</button>' +
+                    '<button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-save me-1"></i> Simpan Mind</button>' +
+                  '</div>' +
+                '</div>' +
+              '</form>' +
+              '<form id="delete-node-form-' + node.id + '" method="post" action="/mind_map/node/' + node.id + '/delete/" onsubmit="return confirm(\'Hapus Mind ini?\');"></form>' +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
+    const modalEl = wrapper.firstElementChild;
+    container.appendChild(modalEl);
+    const branchBtn = modalEl.querySelector('.btn-branch-from-node');
+    if (branchBtn) bindBranchButton(branchBtn);
+  }
+
+  function appendDynamicNodeAndEdge(node, edge) {
+    const nodeEl = document.createElement('div');
+    nodeEl.className = 'mind-node';
+    nodeEl.id = 'mind-node-' + node.id;
+    nodeEl.dataset.nodeId = String(node.id);
+    nodeEl.dataset.nodeTitle = node.title;
+    nodeEl.dataset.nodeColor = node.color;
+    nodeEl.style.left = node.pos_x + 'px';
+    nodeEl.style.top = node.pos_y + 'px';
+    nodeEl.innerHTML =
+      '<div class="mind-node-header" style="background-color: ' + escHtml(node.color) + ';">' +
+        '<span class="mind-node-title" title="' + escHtml(node.title) + '">' + escHtml(node.title) + '</span>' +
+        '<div class="mind-node-actions">' +
+          '<button type="button" class="mind-node-edit-btn" data-node-id="' + node.id + '" title="Edit Detail &amp; Tautan Mind">' +
+            '<i class="fas fa-pen"></i>' +
+          '</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="mind-node-body">' +
+        '<div class="text-muted fst-italic mb-1 mind-node-desc" style="font-size:0.72rem;">Klik ikon <i class="fas fa-pen"></i> untuk detail &amp; link</div>' +
+        '<div class="d-flex flex-wrap mind-node-links"></div>' +
+      '</div>';
+    stage.appendChild(nodeEl);
+    bindNodeElement(nodeEl);
+    createDynamicNodeModal(node);
+
+    document.querySelectorAll('.js-node-select').forEach(function (sel) {
+      const opt = document.createElement('option');
+      opt.value = String(node.id);
+      opt.textContent = node.title;
+      sel.appendChild(opt);
+    });
+
+    const mindCountEl = document.getElementById('mind-count-label');
+    if (mindCountEl) {
+      mindCountEl.textContent = String(document.querySelectorAll('.mind-node').length);
+    }
+
+    if (edge) {
+      edges.push(edge);
+      const emptyRow = document.getElementById('edges-empty-row');
+      if (emptyRow && emptyRow.parentNode) {
+        emptyRow.parentNode.removeChild(emptyRow);
+      }
+      const tbody = document.getElementById('edges-table-body');
+      if (tbody) {
+        const tr = document.createElement('tr');
+        tr.id = 'edge-row-' + edge.id;
+        tr.innerHTML =
+          '<td class="ps-3 fw-semibold edge-src-title" data-node-id="' + edge.source_node_id + '">' + escHtml(edge.source_title) + '</td>' +
+          '<td><span class="text-muted">→</span></td>' +
+          '<td class="fw-semibold edge-tgt-title" data-node-id="' + edge.target_node_id + '">' + escHtml(edge.target_title) + '</td>' +
+          '<td><span class="badge" style="background-color: ' + escHtml(edge.color) + ';">' + escHtml(edge.color) + '</span></td>' +
+          '<td class="pe-3 text-end text-nowrap">' +
+            '<form method="post" action="/mind_map/edge/' + edge.id + '/delete/" class="d-inline" onsubmit="return confirm(\'Hapus konektor ini?\');">' +
+              '<button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2" title="Hapus Konektor"><i class="fas fa-trash"></i></button>' +
+            '</form>' +
+          '</td>';
+        tbody.appendChild(tr);
+      }
+      const edgeCountEl = document.getElementById('edge-count-label');
+      const edgeTableCountEl = document.getElementById('edge-table-count');
+      if (edgeCountEl) edgeCountEl.textContent = String(edges.length);
+      if (edgeTableCountEl) edgeTableCountEl.textContent = String(edges.length);
+    }
+
+    drawEdges();
+  }
+
+  function quickCreateSiblingFromSelected() {
+    if (!selectedNodeId || isCreatingNode || isEditingInline) return;
+    isCreatingNode = true;
+    const body = new URLSearchParams({
+      sibling_node_id: String(selectedNodeId),
+      title: 'Mind Baru'
+    });
+    fetch('/mind_map/project/' + projectId + '/node/quick-create/', {
+      method: 'POST',
+      body: body,
+      credentials: 'same-origin'
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        isCreatingNode = false;
+        if (!data || !data.ok || !data.node) return;
+        appendDynamicNodeAndEdge(data.node, data.edge);
+        selectNode(data.node.id);
+        startInlineRename(data.node.id, true);
+      })
+      .catch(function () {
+        isCreatingNode = false;
+      });
+  }
+
+  // Canvas panning via Hand Tool, Spacebar+Drag, or dragging empty canvas background
+  viewport.addEventListener('mousedown', function (e) {
+    if (e.button !== 0 && e.button !== 1) return;
+    if (e.target.closest('#mindmap-toolbar')) return;
+    const clickedNode = e.target.closest('.mind-node');
+    if (clickedNode && !handMode && !spacePressed && e.button === 0) {
+      return;
+    }
+    if (!clickedNode && !handMode && !spacePressed) {
+      selectNode(null);
+    }
+    viewport.focus();
+    isPanning = true;
+    panStartMouseX = e.clientX;
+    panStartMouseY = e.clientY;
+    panStartX = panX;
+    panStartY = panY;
+    viewport.classList.add('panning');
+    e.preventDefault();
   });
 
-  document.querySelectorAll('.btn-branch-from-node').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      const fromId = btn.dataset.nodeId;
-      const posX = btn.dataset.posX || '';
-      const posY = btn.dataset.posY || '';
-      const curModal = document.getElementById('modal-node-' + fromId);
-      if (curModal && window.bootstrap && window.bootstrap.Modal) {
-        window.bootstrap.Modal.getOrCreateInstance(curModal).hide();
-      }
-      const selectEl = document.getElementById('add-node-connect-from');
-      if (selectEl) selectEl.value = fromId;
-      const pxEl = document.getElementById('add-node-pos-x');
-      const pyEl = document.getElementById('add-node-pos-y');
-      if (pxEl) pxEl.value = posX;
-      if (pyEl) pyEl.value = posY;
-      const addModal = document.getElementById('modal-add-node');
-      if (addModal && window.bootstrap && window.bootstrap.Modal) {
-        window.bootstrap.Modal.getOrCreateInstance(addModal).show();
-      }
-    });
+  window.addEventListener('mousemove', function (e) {
+    if (!isPanning) return;
+    panX = panStartX + (e.clientX - panStartMouseX);
+    panY = panStartY + (e.clientY - panStartMouseY);
+    applyTransform();
   });
+
+  window.addEventListener('mouseup', function () {
+    if (!isPanning) return;
+    isPanning = false;
+    viewport.classList.remove('panning');
+  });
+
+  // Keyboard shortcuts: Enter (create sibling mind with same parent & inline edit), Space (temporary Hand Tool)
+  window.addEventListener('keydown', function (e) {
+    const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+    const inInput = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable);
+    const anyModalOpen = document.querySelector('.modal.show') !== null;
+    if (inInput || anyModalOpen || isEditingInline) return;
+
+    if (e.code === 'Space') {
+      spacePressed = true;
+      viewport.classList.add('hand-mode');
+      return;
+    }
+    if (e.key === 'Enter' && selectedNodeId) {
+      e.preventDefault();
+      quickCreateSiblingFromSelected();
+    }
+  });
+
+  window.addEventListener('keyup', function (e) {
+    if (e.code === 'Space') {
+      spacePressed = false;
+      viewport.classList.toggle('hand-mode', handMode);
+    }
+  });
+
+  document.querySelectorAll('.mind-node').forEach(bindNodeElement);
+  document.querySelectorAll('.btn-branch-from-node').forEach(bindBranchButton);
 
   const btnOpenAdd = document.getElementById('btn-open-add-node');
   if (btnOpenAdd) {
     btnOpenAdd.addEventListener('click', function () {
       const selectEl = document.getElementById('add-node-connect-from');
-      if (selectEl) selectEl.value = '';
+      if (selectEl) selectEl.value = selectedNodeId ? String(selectedNodeId) : '';
       const pxEl = document.getElementById('add-node-pos-x');
       const pyEl = document.getElementById('add-node-pos-y');
       if (pxEl) pxEl.value = '';
@@ -690,9 +1307,15 @@
     });
   }
 
+  // Auto-select first node initially so pressing Enter works right away
+  const firstNode = document.querySelector('.mind-node');
+  if (firstNode) {
+    selectNode(Number(firstNode.dataset.nodeId));
+  }
+
+  applyTransform();
   drawEdges();
   window.addEventListener('resize', drawEdges);
 })();
 </script>
 {% endblock %}
-

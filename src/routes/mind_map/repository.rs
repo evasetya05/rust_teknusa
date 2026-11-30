@@ -5,6 +5,66 @@ use crate::models::normalize_uuid;
 use crate::state::AppState;
 use super::types::{MindEdgeView, MindNodeView, MindProjectView};
 
+pub(crate) fn find_non_overlapping_pos(
+    existing: &[(i32, i32)],
+    preferred_x: i32,
+    preferred_y: i32,
+) -> (i32, i32) {
+    let min_dx = 250;
+    let min_dy = 125;
+    let base_x = preferred_x.max(20);
+    let base_y = preferred_y.max(20);
+
+    let overlaps = |x: i32, y: i32| -> bool {
+        existing
+            .iter()
+            .any(|&(ex, ey)| (x - ex).abs() < min_dx && (y - ey).abs() < min_dy)
+    };
+
+    if !overlaps(base_x, base_y) {
+        return (base_x, base_y);
+    }
+
+    for col in 0..12 {
+        let cx = base_x + col * 270;
+        for row in 0..20 {
+            let cy = base_y + row * 135;
+            if !overlaps(cx, cy) {
+                return (cx, cy);
+            }
+            if row > 0 {
+                let cy_up = base_y - row * 135;
+                if cy_up >= 20 && !overlaps(cx, cy_up) {
+                    return (cx, cy_up);
+                }
+            }
+        }
+    }
+
+    (base_x + 40, base_y + 140)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_find_non_overlapping_pos_avoids_existing_boxes() {
+        let existing = vec![(360, 220), (640, 220)];
+        let (nx, ny) = find_non_overlapping_pos(&existing, 640, 220);
+        for &(ex, ey) in &existing {
+            assert!(
+                (nx - ex).abs() >= 250 || (ny - ey).abs() >= 125,
+                "new position ({}, {}) overlaps existing ({}, {})",
+                nx,
+                ny,
+                ex,
+                ey
+            );
+        }
+    }
+}
+
 pub async fn grant_user_mind_map_access(
     state: &AppState,
     user_id: i32,

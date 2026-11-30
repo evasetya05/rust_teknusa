@@ -252,7 +252,15 @@ pub fn build_router() -> Router<AppState> {
             "/mind_map/project/:pk/node/create/",
             post(mind_map::node_create_post),
         )
+        .route(
+            "/mind_map/project/:pk/node/quick-create/",
+            post(mind_map::node_quick_create_post),
+        )
         .route("/mind_map/node/:node_id/edit/", post(mind_map::node_edit_post))
+        .route(
+            "/mind_map/node/:node_id/rename/",
+            post(mind_map::node_rename_post),
+        )
         .route("/mind_map/node/:node_id/move/", post(mind_map::node_move_post))
         .route(
             "/mind_map/node/:node_id/delete/",

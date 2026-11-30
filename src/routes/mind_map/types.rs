@@ -88,6 +88,23 @@ pub struct EdgeForm {
     pub color: String,
 }
 
+#[derive(Deserialize)]
+pub struct QuickCreateNodeForm {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub parent_node_id: Option<i64>,
+    #[serde(default)]
+    pub sibling_node_id: Option<i64>,
+    #[serde(default)]
+    pub color: String,
+}
+
+#[derive(Deserialize)]
+pub struct RenameNodeForm {
+    pub title: String,
+}
+
 pub(crate) fn parse_multi_form(raw: &[u8]) -> HashMap<String, Vec<String>> {
     let mut map: HashMap<String, Vec<String>> = HashMap::new();
     for pair in String::from_utf8_lossy(raw).split('&') {
