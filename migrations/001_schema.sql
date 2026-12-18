@@ -593,3 +593,84 @@ CREATE TABLE IF NOT EXISTS mind_map_edge (
     CONSTRAINT mind_map_edge_tgt_fk FOREIGN KEY (target_node_id) REFERENCES mind_map_node (id) ON DELETE CASCADE
 );
 
+ALTER TABLE ledger_product ADD COLUMN IF NOT EXISTS unit varchar(50) NOT NULL DEFAULT 'Pcs';
+ALTER TABLE ledger_product ADD COLUMN IF NOT EXISTS weight_kg DECIMAL(10,3) NOT NULL DEFAULT 1.000;
+ALTER TABLE ledger_product ADD COLUMN IF NOT EXISTS image_path varchar(255) DEFAULT NULL;
+ALTER TABLE ledger_product ADD COLUMN IF NOT EXISTS badge varchar(50) DEFAULT NULL;
+
+CREATE TABLE IF NOT EXISTS inventory_product_supplier_prices (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    product_id BIGINT NOT NULL,
+    supplier_id BIGINT NOT NULL,
+    buy_price DECIMAL(14,2) NOT NULL DEFAULT 0,
+    ppn_mode varchar(20) NOT NULL DEFAULT 'non_ppn',
+    notes varchar(255) NOT NULL DEFAULT '',
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT inv_psp_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
+    CONSTRAINT inv_psp_product_fk FOREIGN KEY (product_id) REFERENCES ledger_product (id) ON DELETE CASCADE,
+    CONSTRAINT inv_psp_supplier_fk FOREIGN KEY (supplier_id) REFERENCES ledger_partner (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS catalog_regions (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    name varchar(150) NOT NULL,
+    slug varchar(150) NOT NULL,
+    shipping_rate_per_kg DECIMAL(12,2) NOT NULL DEFAULT 0,
+    default_handling_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+    whatsapp_contact varchar(50) DEFAULT NULL,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT catalog_regions_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS catalog_pricing_rules (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    product_id BIGINT NOT NULL,
+    region_id BIGINT NOT NULL,
+    shipping_override_flat DECIMAL(12,2) DEFAULT NULL,
+    handling_fee_override DECIMAL(12,2) DEFAULT NULL,
+    other_cost DECIMAL(12,2) NOT NULL DEFAULT 0,
+    margin_type varchar(20) NOT NULL DEFAULT 'PERCENT',
+    margin_value DECIMAL(12,2) NOT NULL DEFAULT 0,
+    rounding_multiple INTEGER NOT NULL DEFAULT 1000,
+    apply_pph_final BOOLEAN NOT NULL DEFAULT FALSE,
+    pph_rate_percent DECIMAL(5,3) NOT NULL DEFAULT 0.500,
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT catalog_pricing_rules_uniq UNIQUE (product_id, region_id),
+    CONSTRAINT catalog_pr_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
+    CONSTRAINT catalog_pr_product_fk FOREIGN KEY (product_id) REFERENCES ledger_product (id) ON DELETE CASCADE,
+    CONSTRAINT catalog_pr_region_fk FOREIGN KEY (region_id) REFERENCES catalog_regions (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS catalog_publications (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    region_id BIGINT NOT NULL,
+    slug varchar(160) NOT NULL UNIQUE,
+    title varchar(200) NOT NULL,
+    valid_until_text varchar(160) NOT NULL DEFAULT '',
+    whatsapp_contact varchar(50) DEFAULT NULL,
+    is_public BOOLEAN NOT NULL DEFAULT TRUE,
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT catalog_pub_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
+    CONSTRAINT catalog_pub_region_fk FOREIGN KEY (region_id) REFERENCES catalog_regions (id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS catalog_publication_items (
+    id BIGSERIAL PRIMARY KEY,
+    publication_id BIGINT NOT NULL,
+    product_id BIGINT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    CONSTRAINT catalog_pub_items_uniq UNIQUE (publication_id, product_id),
+    CONSTRAINT catalog_pi_pub_fk FOREIGN KEY (publication_id) REFERENCES catalog_publications (id) ON DELETE CASCADE,
+    CONSTRAINT catalog_pi_prod_fk FOREIGN KEY (product_id) REFERENCES ledger_product (id) ON DELETE CASCADE
+);
+

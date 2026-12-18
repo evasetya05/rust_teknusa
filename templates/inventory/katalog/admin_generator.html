@@ -1,0 +1,238 @@
+{% extends "dashboard_layout.html" %}
+{% block title %}Generator Katalog PDF & Link Publik{% endblock %}
+
+{% block main_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+  <div>
+    <h1 class="h3 mb-0"><i class="fas fa-file-pdf text-danger me-2"></i>Generator Katalog PDF &amp; Link Publik</h1>
+    <small class="text-muted">Buat katalog harga siap sebar (tanpa data modal/supplier/ongkir/pajak/margin) yang dapat dibuka &amp; diunduh PDF tanpa login</small>
+  </div>
+  <div class="btn-group btn-group-sm">
+    <a href="/inventory/katalog/" class="btn btn-outline-primary"><i class="fas fa-calculator me-1"></i> Proyeksi Harga</a>
+    <a href="/inventory/katalog/products/" class="btn btn-outline-primary"><i class="fas fa-boxes me-1"></i> Produk &amp; Supplier</a>
+    <a href="/inventory/katalog/regions/" class="btn btn-outline-primary"><i class="fas fa-truck me-1"></i> Wilayah</a>
+    <a href="/inventory/katalog/generator/" class="btn btn-danger"><i class="fas fa-file-pdf me-1"></i> Generator PDF</a>
+  </div>
+</div>
+
+{% if not selected_region %}
+<div class="alert alert-warning">
+  Belum ada Wilayah Tujuan. <a href="/inventory/katalog/regions/" class="alert-link">Tambahkan wilayah terlebih dahulu</a>.
+</div>
+{% else %}
+<div class="card border-0 shadow-sm mb-4">
+  <div class="card-header bg-white py-2 d-flex justify-content-between align-items-center">
+    <span class="fw-bold small">
+      <i class="fas fa-magic text-primary me-1"></i>
+      {% if edit_pub %}Edit Katalog Publik: {{ edit_pub.title }}{% else %}Buat / Generate Katalog Baru{% endif %}
+    </span>
+    {% if edit_pub %}
+    <a href="/inventory/katalog/generator/" class="btn btn-sm btn-outline-secondary py-0 px-2">Buat Baru</a>
+    {% endif %}
+  </div>
+  <div class="card-body">
+    <form method="post" action="/inventory/katalog/generator/save/" id="catalog-gen-form">
+      {% if edit_pub %}
+      <input type="hidden" name="publication_id" value="{{ edit_pub.id }}">
+      {% endif %}
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-4">
+          <label class="form-label small fw-bold">Daerah Tujuan *</label>
+          <select name="region_id" class="form-select form-select-sm" required onchange="window.location='/inventory/katalog/generator/?region_id=' + this.value;">
+            {% for r in regions %}
+            <option value="{{ r.id }}" {% if selected_region.id == r.id %}selected{% endif %}>{{ r.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-bold">Judul Katalog *</label>
+          <input type="text" name="title" class="form-control form-control-sm" required
+                 value="{% if edit_pub %}{{ edit_pub.title }}{% else %}Katalog Harga {{ selected_region.name }}{% endif %}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-bold">Slug URL Publik</label>
+          <div class="input-group input-group-sm">
+            <span class="input-group-text">/katalog/</span>
+            <input type="text" name="slug" class="form-control" placeholder="otomatis-jika-kosong"
+                   value="{% if edit_pub %}{{ edit_pub.slug }}{% endif %}">
+          </div>
+        </div>
+        <div class="col-md-5">
+          <label class="form-label small fw-bold">Masa Berlaku *</label>
+          <input type="text" name="valid_until_text" class="form-control form-control-sm" required
+                 placeholder="Contoh: Berlaku s/d 31 Desember 2026"
+                 value="{% if edit_pub %}{{ edit_pub.valid_until_text }}{% endif %}">
+        </div>
+        <div class="col-md-4">
+          <label class="form-label small fw-bold">Kontak WhatsApp Footer (Opsional)</label>
+          <input type="text" name="whatsapp_contact" class="form-control form-control-sm"
+                 placeholder="Kosong = pakai WA wilayah/perusahaan"
+                 value="{% if edit_pub %}{{ edit_pub.whatsapp_contact }}{% else %}{{ selected_region.whatsapp_contact }}{% endif %}">
+        </div>
+        <div class="col-md-3 d-flex align-items-end">
+          <div class="form-check form-switch mb-1">
+            <input class="form-check-input" type="checkbox" role="switch" name="is_public" value="1" id="sw-is-public"
+                   {% if not edit_pub or edit_pub.is_public %}checked{% endif %}>
+            <label class="form-check-label small fw-bold" for="sw-is-public">
+              Terbuka untuk Umum (Tanpa Login)
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <label class="form-label small fw-bold mb-0">Centang Produk yang Dimasukkan ke Katalog ({{ selected_region.name }})</label>
+        <div class="btn-group btn-group-sm">
+          <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btn-check-all">Pilih Semua</button>
+          <button type="button" class="btn btn-outline-secondary py-0 px-2" id="btn-uncheck-all">Kosongkan</button>
+        </div>
+      </div>
+
+      <div class="border rounded p-2 bg-light mb-3" style="max-height: 300px; overflow-y: auto;">
+        <div class="row g-2">
+          {% for row in projections %}
+          <div class="col-md-6 col-lg-4">
+            <label class="d-flex align-items-center gap-2 p-2 bg-white border rounded small h-100" style="cursor:pointer;">
+              <input class="form-check-input prod-chk flex-shrink-0" type="checkbox" name="product_ids" value="{{ row.product_id }}"
+                     {% if edit_pub %}{% if row.product_id in edit_pub.selected_product_ids %}checked{% endif %}{% else %}checked{% endif %}>
+              {% if row.image_url %}
+              <img src="{{ row.image_url }}" alt="{{ row.product_name }}" class="rounded border" style="width:38px;height:38px;object-fit:contain;">
+              {% else %}
+              <div class="rounded border bg-light d-flex align-items-center justify-content-center text-muted" style="width:38px;height:38px;">
+                <i class="fas fa-box small"></i>
+              </div>
+              {% endif %}
+              <div class="min-w-0">
+                <div class="fw-bold text-truncate">{{ row.product_name }}</div>
+                <div class="text-muted" style="font-size:.72rem;">{{ row.unit }} • <strong class="text-primary">Rp {{ row.final_price_rp | intcomma }}</strong></div>
+              </div>
+            </label>
+          </div>
+          {% else %}
+          <div class="col-12 text-center py-3 text-muted small">Belum ada produk aktif.</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="alert alert-light border py-2 px-3 small text-muted mb-3">
+        <i class="fas fa-shield-alt text-success me-1"></i>
+        <strong>Privasi Katalog Dijamin:</strong> Output web publik &amp; PDF <em>hanya</em> menampilkan Daerah Tujuan, Masa Berlaku, Foto Produk, Nama &amp; Kemasan, Harga Jual Final, dan Kontak WA. Data supplier, HPP, ongkir, bongkar muat, pajak, dan margin tidak pernah disertakan.
+      </div>
+
+      <div class="d-flex flex-wrap justify-content-end gap-2">
+        <button type="submit" name="action" value="preview" formtarget="_blank" class="btn btn-outline-primary btn-sm">
+          <i class="fas fa-eye me-1"></i> Preview Katalog
+        </button>
+        <button type="submit" name="action" value="pdf" class="btn btn-outline-danger btn-sm">
+          <i class="fas fa-download me-1"></i> Download PDF Langsung
+        </button>
+        <button type="submit" name="action" value="save" class="btn btn-primary btn-sm">
+          <i class="fas fa-globe me-1"></i> {% if edit_pub %}Simpan Perubahan Katalog{% else %}Simpan &amp; Buat Link Publik{% endif %}
+        </button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="card border-0 shadow-sm">
+  <div class="card-header bg-white fw-bold small">
+    <i class="fas fa-link text-primary me-1"></i>Daftar Katalog Terpublikasi ({{ publications | length }})
+  </div>
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Judul &amp; Link Publik</th>
+            <th>Wilayah</th>
+            <th>Masa Berlaku</th>
+            <th>Produk</th>
+            <th>Akses</th>
+            <th class="pe-3 text-end">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for pub in publications %}
+          <tr>
+            <td class="ps-3">
+              <div class="fw-bold">{{ pub.title }}</div>
+              <div class="font-monospace text-muted" style="font-size:.74rem;">
+                <a href="/katalog/{{ pub.slug }}/" target="_blank" class="text-decoration-none">/katalog/{{ pub.slug }}/</a>
+                <button type="button" class="btn btn-link btn-sm p-0 ms-1 text-secondary btn-copy-link" data-path="/katalog/{{ pub.slug }}/" title="Salin Link Publik">
+                  <i class="far fa-copy"></i>
+                </button>
+              </div>
+            </td>
+            <td><span class="badge bg-light text-dark border">{{ pub.region_name }}</span></td>
+            <td>{{ pub.valid_until_text | default(value="-") }}</td>
+            <td><span class="badge bg-primary bg-opacity-10 text-primary border">{{ pub.item_count }} Produk</span></td>
+            <td>
+              <form method="post" action="/inventory/katalog/generator/{{ pub.id }}/toggle-public/" class="d-inline">
+                {% if pub.is_public %}
+                <button type="submit" class="btn btn-sm btn-success py-0 px-2" title="Klik untuk ubah ke Privat">
+                  <i class="fas fa-globe me-1"></i>Publik
+                </button>
+                {% else %}
+                <button type="submit" class="btn btn-sm btn-secondary py-0 px-2" title="Klik untuk ubah ke Publik">
+                  <i class="fas fa-lock me-1"></i>Privat
+                </button>
+                {% endif %}
+              </form>
+            </td>
+            <td class="pe-3 text-end text-nowrap">
+              <a href="/katalog/{{ pub.slug }}/" target="_blank" class="btn btn-sm btn-outline-primary py-0 px-2" title="Buka Katalog Web">
+                <i class="fas fa-external-link-alt"></i>
+              </a>
+              <a href="/katalog/{{ pub.slug }}/pdf/" class="btn btn-sm btn-danger py-0 px-2" title="Download PDF">
+                <i class="fas fa-file-pdf me-1"></i>PDF
+              </a>
+              <a href="/inventory/katalog/generator/?edit_id={{ pub.id }}" class="btn btn-sm btn-outline-secondary py-0 px-2">Edit</a>
+              <form method="post" action="/inventory/katalog/generator/{{ pub.id }}/delete/" class="d-inline" onsubmit="return confirm('Hapus publikasi katalog {{ pub.title }}?');">
+                <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-2"><i class="fas fa-trash"></i></button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="6" class="text-center py-4 text-muted">Belum ada katalog yang dipublikasikan.</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block page_js %}
+<script>
+(function () {
+  const btnAll = document.getElementById('btn-check-all');
+  const btnNone = document.getElementById('btn-uncheck-all');
+  if (btnAll) {
+    btnAll.addEventListener('click', function () {
+      document.querySelectorAll('.prod-chk').forEach(function (c) { c.checked = true; });
+    });
+  }
+  if (btnNone) {
+    btnNone.addEventListener('click', function () {
+      document.querySelectorAll('.prod-chk').forEach(function (c) { c.checked = false; });
+    });
+  }
+  document.querySelectorAll('.btn-copy-link').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      const fullUrl = window.location.origin + btn.dataset.path;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(fullUrl).then(function () {
+          btn.innerHTML = '<i class="fas fa-check text-success"></i>';
+          setTimeout(function () { btn.innerHTML = '<i class="far fa-copy"></i>'; }, 1500);
+        });
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}
+

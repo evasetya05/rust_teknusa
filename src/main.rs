@@ -111,6 +111,11 @@ mod tests {
             "mind_map/project_list.html",
             "mind_map/project_form.html",
             "mind_map/project_detail.html",
+            "inventory/katalog/katalog.html",
+            "inventory/katalog/admin_pricing.html",
+            "inventory/katalog/admin_products.html",
+            "inventory/katalog/admin_regions.html",
+            "inventory/katalog/admin_generator.html",
         ] {
             assert!(
                 names.contains(&required),

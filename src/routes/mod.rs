@@ -4,6 +4,7 @@ pub mod auth;
 pub mod dashboard;
 pub mod entity;
 pub mod gantt;
+pub mod inventory;
 pub mod kanban;
 pub mod leads;
 pub mod lean;
@@ -275,6 +276,79 @@ pub fn build_router() -> Router<AppState> {
             "/mind_map/edge/:edge_id/delete/",
             post(mind_map::edge_delete_post),
         )
+        // Inventory & Katalog Harga (Internal Admin)
+        .route("/inventory/katalog/", get(inventory::katalog::pricing_dashboard))
+        .route(
+            "/inventory/katalog/pricing/save/",
+            post(inventory::katalog::pricing_rule_save_post),
+        )
+        .route(
+            "/inventory/katalog/products/",
+            get(inventory::katalog::products_list),
+        )
+        .route(
+            "/inventory/katalog/products/create/",
+            post(inventory::katalog::product_create_post),
+        )
+        .route(
+            "/inventory/katalog/products/:pk/edit/",
+            post(inventory::katalog::product_edit_post),
+        )
+        .route(
+            "/inventory/katalog/products/:pk/delete/",
+            post(inventory::katalog::product_delete_post),
+        )
+        .route(
+            "/inventory/katalog/suppliers/create/",
+            post(inventory::katalog::supplier_create_post),
+        )
+        .route(
+            "/inventory/katalog/products/:pk/supplier-price/add/",
+            post(inventory::katalog::supplier_price_add_post),
+        )
+        .route(
+            "/inventory/katalog/supplier-price/:price_id/activate/",
+            post(inventory::katalog::supplier_price_activate_post),
+        )
+        .route(
+            "/inventory/katalog/supplier-price/:price_id/delete/",
+            post(inventory::katalog::supplier_price_delete_post),
+        )
+        .route(
+            "/inventory/katalog/regions/",
+            get(inventory::katalog::regions_list),
+        )
+        .route(
+            "/inventory/katalog/regions/create/",
+            post(inventory::katalog::region_create_post),
+        )
+        .route(
+            "/inventory/katalog/regions/:pk/edit/",
+            post(inventory::katalog::region_edit_post),
+        )
+        .route(
+            "/inventory/katalog/regions/:pk/delete/",
+            post(inventory::katalog::region_delete_post),
+        )
+        .route(
+            "/inventory/katalog/generator/",
+            get(inventory::katalog::generator_page),
+        )
+        .route(
+            "/inventory/katalog/generator/save/",
+            post(inventory::katalog::publication_save_post),
+        )
+        .route(
+            "/inventory/katalog/generator/:pk/toggle-public/",
+            post(inventory::katalog::publication_toggle_public_post),
+        )
+        .route(
+            "/inventory/katalog/generator/:pk/delete/",
+            post(inventory::katalog::publication_delete_post),
+        )
+        // Katalog Publik & Download PDF (Terbuka untuk Umum Tanpa Login jika is_public=TRUE)
+        .route("/katalog/:slug/", get(inventory::katalog::public_catalog_view))
+        .route("/katalog/:slug/pdf/", get(inventory::katalog::public_catalog_pdf))
         // Agent AI & LLM
         .route("/agent/briefing/", get(agent::briefing_view))
         .route("/agent/llm/", get(agent::llm_status_view))

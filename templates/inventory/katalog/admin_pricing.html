@@ -1,0 +1,338 @@
+{% extends "dashboard_layout.html" %}
+{% block title %}Proyeksi Harga & Margin Katalog{% endblock %}
+
+{% block main_content %}
+<div class="d-flex flex-wrap justify-content-between align-items-center pb-2 mb-3 border-bottom gap-2">
+  <div>
+    <h1 class="h3 mb-0"><i class="fas fa-tags text-primary me-2"></i>Proyeksi Harga &amp; Margin per Wilayah</h1>
+    <small class="text-muted">Simulasi internal HPP, logistik, pembulatan harga jual, PPh Final UMKM fleksibel, dan Net Profit Riil</small>
+  </div>
+  <div class="btn-group btn-group-sm">
+    <a href="/inventory/katalog/" class="btn btn-primary"><i class="fas fa-calculator me-1"></i> Proyeksi Harga</a>
+    <a href="/inventory/katalog/products/" class="btn btn-outline-primary"><i class="fas fa-boxes me-1"></i> Produk &amp; Supplier</a>
+    <a href="/inventory/katalog/regions/" class="btn btn-outline-primary"><i class="fas fa-truck me-1"></i> Wilayah</a>
+    <a href="/inventory/katalog/generator/" class="btn btn-outline-danger"><i class="fas fa-file-pdf me-1"></i> Generator PDF</a>
+  </div>
+</div>
+
+{% if not selected_region %}
+<div class="alert alert-warning d-flex justify-content-between align-items-center">
+  <div>
+    <i class="fas fa-map-marked-alt me-2"></i>
+    Belum ada <strong>Wilayah Tujuan</strong> (misal: Nanga Tayap, Sandai). Tambahkan wilayah beserta tarif ongkir/kg terlebih dahulu.
+  </div>
+  <a href="/inventory/katalog/regions/" class="btn btn-sm btn-warning fw-bold">Tambah Wilayah</a>
+</div>
+{% else %}
+<div class="card border-0 shadow-sm mb-3">
+  <div class="card-body py-3">
+    <form method="get" class="row g-2 align-items-end">
+      <div class="col-md-4">
+        <label class="form-label small fw-bold mb-1">Pilih Wilayah Tujuan</label>
+        <select name="region_id" class="form-select form-select-sm" onchange="this.form.submit()">
+          {% for r in regions %}
+          <option value="{{ r.id }}" {% if selected_region.id == r.id %}selected{% endif %}>
+            {{ r.name }} (Ongkir Rp {{ r.shipping_rate_rp | intcomma }}/kg • Bongkar Rp {{ r.default_handling_rp | intcomma }})
+          </option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-5 small text-muted">
+        <div class="p-2 rounded bg-light border d-flex flex-wrap gap-3">
+          <span><i class="fas fa-truck text-primary me-1"></i>Ongkir: <strong>Rp {{ selected_region.shipping_rate_rp | intcomma }}/kg</strong></span>
+          <span><i class="fas fa-dolly text-secondary me-1"></i>Bongkar Muat Std: <strong>Rp {{ selected_region.default_handling_rp | intcomma }}</strong></span>
+        </div>
+      </div>
+      <div class="col-md-3 text-md-end">
+        <a href="/inventory/katalog/generator/?region_id={{ selected_region.id }}" class="btn btn-sm btn-danger">
+          <i class="fas fa-file-pdf me-1"></i> Buat Katalog PDF {{ selected_region.name }}
+        </a>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm">
+  <div class="card-body p-0">
+    <div class="table-responsive">
+      <table class="table table-hover align-middle mb-0 small">
+        <thead class="table-light">
+          <tr>
+            <th class="ps-3">Produk</th>
+            <th>Supplier Aktif &amp; HPP</th>
+            <th class="text-end">Logistik</th>
+            <th class="text-end">Landed Cost</th>
+            <th class="text-end">Margin &amp; Bulat</th>
+            <th class="text-end">Harga Jual Final</th>
+            <th class="text-end">PPh Final</th>
+            <th class="text-end">Net Profit Riil</th>
+            <th class="pe-3 text-end">Aksi</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in projections %}
+          <tr>
+            <td class="ps-3">
+              <div class="d-flex align-items-center gap-2">
+                {% if row.image_url %}
+                <img src="{{ row.image_url }}" alt="{{ row.product_name }}" class="rounded border bg-white" style="width:42px;height:42px;object-fit:contain;">
+                {% else %}
+                <div class="rounded border bg-light d-flex align-items-center justify-content-center text-muted" style="width:42px;height:42px;">
+                  <i class="fas fa-box"></i>
+                </div>
+                {% endif %}
+                <div>
+                  <div class="fw-bold">
+                    {{ row.product_name }}
+                    {% if row.badge %}<span class="badge bg-danger ms-1" style="font-size:.65rem;">{{ row.badge }}</span>{% endif %}
+                  </div>
+                  <div class="text-muted" style="font-size:.74rem;">{{ row.unit }} • {{ row.weight_kg }} kg</div>
+                </div>
+              </div>
+            </td>
+            <td>
+              {% if row.has_active_supplier %}
+                <div class="fw-semibold">{{ row.supplier_name }}</div>
+                <div class="text-muted font-monospace" style="font-size:.73rem;">
+                  Beli: Rp {{ row.buy_price_rp | intcomma }} ({{ row.ppn_mode_label }})
+                </div>
+                <div class="fw-bold font-monospace text-dark">HPP: Rp {{ row.hpp_rp | intcomma }}</div>
+              {% else %}
+                <span class="badge bg-warning text-dark">Belum ada harga supplier</span>
+                <div><a href="/inventory/katalog/products/" class="small text-decoration-none">Isi di Produk &amp; Supplier →</a></div>
+              {% endif %}
+            </td>
+            <td class="text-end font-monospace">
+              <div class="fw-semibold">Rp {{ row.logistics_total_rp | intcomma }}</div>
+              <div class="text-muted" style="font-size:.7rem;">
+                Ongkir Rp {{ row.shipping_cost_rp | intcomma }}{% if row.is_shipping_override %} (flat){% endif %}
+                + BM Rp {{ row.handling_cost_rp | intcomma }}
+                {% if row.other_cost_rp > 0 %}+ Lain Rp {{ row.other_cost_rp | intcomma }}{% endif %}
+              </div>
+            </td>
+            <td class="text-end font-monospace fw-bold">Rp {{ row.landed_cost_rp | intcomma }}</td>
+            <td class="text-end font-monospace">
+              <div>
+                {% if row.margin_type == 'FIXED_RP' %}
+                  +Rp {{ row.margin_value | intcomma }}
+                {% else %}
+                  +{{ row.margin_value }}%
+                {% endif %}
+              </div>
+              <div class="text-muted" style="font-size:.7rem;">Bulat Rp {{ row.rounding_multiple | intcomma }}</div>
+            </td>
+            <td class="text-end font-monospace">
+              <span class="badge bg-primary fs-6">Rp {{ row.final_price_rp | intcomma }}</span>
+            </td>
+            <td class="text-end font-monospace">
+              {% if row.apply_pph_final %}
+                <div class="text-danger fw-semibold">Rp {{ row.pph_amount_rp | intcomma }}</div>
+                <div class="text-muted" style="font-size:.7rem;">Aktif ({{ row.pph_rate_percent }}%)</div>
+              {% else %}
+                <span class="badge bg-light text-muted border">Nonaktif (Rp 0)</span>
+              {% endif %}
+            </td>
+            <td class="text-end font-monospace">
+              <span class="badge {% if row.profit_status == 'danger' %}bg-danger{% elif row.profit_status == 'warning' %}bg-warning text-dark{% else %}bg-success{% endif %} fs-6">
+                Rp {{ row.net_profit_rp | intcomma }}
+              </span>
+              <div class="fw-bold {% if row.profit_status == 'danger' %}text-danger{% elif row.profit_status == 'warning' %}text-warning{% else %}text-success{% endif %}" style="font-size:.75rem;">
+                {{ row.net_profit_pct_fmt }}
+              </div>
+            </td>
+            <td class="pe-3 text-end">
+              <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2"
+                      data-bs-toggle="modal"
+                      data-bs-target="#modal-rule-{{ row.product_id }}">
+                <i class="fas fa-sliders-h me-1"></i> Atur
+              </button>
+            </td>
+          </tr>
+          {% else %}
+          <tr>
+            <td colspan="9" class="text-center py-4 text-muted">
+              Belum ada produk aktif. <a href="/inventory/katalog/products/">Tambahkan produk &amp; harga supplier terlebih dahulu</a>.
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+{% for row in projections %}
+<div class="modal fade pricing-sim-modal" id="modal-rule-{{ row.product_id }}" tabindex="-1" aria-hidden="true"
+     data-hpp="{{ row.hpp_rp }}"
+     data-weight="{{ row.weight_kg }}"
+     data-region-ship="{{ selected_region.shipping_rate_per_kg }}"
+     data-region-hand="{{ selected_region.default_handling_fee }}">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <form method="post" action="/inventory/katalog/pricing/save/">
+        <input type="hidden" name="product_id" value="{{ row.product_id }}">
+        <input type="hidden" name="region_id" value="{{ selected_region.id }}">
+        <div class="modal-header">
+          <div>
+            <h5 class="modal-title fw-bold mb-0">Atur Proyeksi Harga: {{ row.product_name }}</h5>
+            <small class="text-muted">Wilayah {{ selected_region.name }} • HPP Aktif: Rp {{ row.hpp_rp | intcomma }} ({{ row.supplier_name | default(value="Belum ada supplier") }})</small>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Override Ongkir Flat (Rp)</label>
+              <input type="number" step="1" min="0" name="shipping_override_flat" class="form-control form-control-sm sim-input"
+                     placeholder="Kosong = {{ row.weight_kg }}kg × Rp {{ selected_region.shipping_rate_rp | intcomma }}"
+                     value="{% if row.rule.shipping_override_flat %}{{ row.rule.shipping_override_flat | round }}{% endif %}">
+              <div class="form-text" style="font-size:.72rem;">Kosongkan untuk hitung otomatis per kg.</div>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Override Bongkar Muat (Rp)</label>
+              <input type="number" step="1" min="0" name="handling_fee_override" class="form-control form-control-sm sim-input"
+                     placeholder="Kosong = Std Rp {{ selected_region.default_handling_rp | intcomma }}"
+                     value="{% if row.rule.handling_fee_override %}{{ row.rule.handling_fee_override | round }}{% endif %}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Biaya Lain-Lain (Rp)</label>
+              <input type="number" step="1" min="0" name="other_cost" class="form-control form-control-sm sim-input"
+                     value="{{ row.rule.other_cost | round }}">
+            </div>
+
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Tipe Margin</label>
+              <select name="margin_type" class="form-select form-select-sm sim-input">
+                <option value="PERCENT" {% if row.rule.margin_type != 'FIXED_RP' %}selected{% endif %}>Persentase (% dari Landed Cost)</option>
+                <option value="FIXED_RP" {% if row.rule.margin_type == 'FIXED_RP' %}selected{% endif %}>Nominal Tetap (Rp)</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Nilai Margin</label>
+              <input type="number" step="0.1" name="margin_value" class="form-control form-control-sm sim-input"
+                     value="{{ row.rule.margin_value }}">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold">Pembulatan Ke Atas</label>
+              <select name="rounding_multiple" class="form-select form-select-sm sim-input">
+                <option value="100" {% if row.rule.rounding_multiple == 100 %}selected{% endif %}>Rp 100</option>
+                <option value="500" {% if row.rule.rounding_multiple == 500 %}selected{% endif %}>Rp 500</option>
+                <option value="1000" {% if row.rule.rounding_multiple == 1000 %}selected{% endif %}>Rp 1.000</option>
+                <option value="2000" {% if row.rule.rounding_multiple == 2000 %}selected{% endif %}>Rp 2.000</option>
+                <option value="5000" {% if row.rule.rounding_multiple == 5000 %}selected{% endif %}>Rp 5.000</option>
+                <option value="10000" {% if row.rule.rounding_multiple == 10000 %}selected{% endif %}>Rp 10.000</option>
+              </select>
+            </div>
+
+            <div class="col-12">
+              <div class="p-3 rounded bg-light border">
+                <div class="row g-2 align-items-center">
+                  <div class="col-md-7">
+                    <div class="form-check form-switch mb-0">
+                      <input class="form-check-input sim-input" type="checkbox" role="switch"
+                             name="apply_pph_final" value="1" id="pph_sw_{{ row.product_id }}"
+                             {% if row.rule.apply_pph_final %}checked{% endif %}>
+                      <label class="form-check-label small fw-bold" for="pph_sw_{{ row.product_id }}">
+                        Kenakan Simulasi PPh Final UMKM (Fleksibel)
+                      </label>
+                    </div>
+                    <div class="text-muted" style="font-size:.73rem;">Matikan saklar ini jika omzet masih bebas pajak / tidak memperhitungkan potongan PPh Final.</div>
+                  </div>
+                  <div class="col-md-5">
+                    <div class="input-group input-group-sm">
+                      <span class="input-group-text">Tarif PPh</span>
+                      <input type="number" step="0.05" min="0" max="20" name="pph_rate_percent"
+                             class="form-control sim-input" value="{{ row.rule.pph_rate_percent }}">
+                      <span class="input-group-text">%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="col-12">
+              <div class="alert alert-primary mb-0 py-2 px-3 small">
+                <div class="row g-2 text-center">
+                  <div class="col-6 col-md-3">
+                    <div class="text-muted" style="font-size:.7rem;">Landed Cost</div>
+                    <div class="fw-bold font-monospace sim-out-landed">Rp {{ row.landed_cost_rp | intcomma }}</div>
+                  </div>
+                  <div class="col-6 col-md-3">
+                    <div class="text-muted" style="font-size:.7rem;">Harga Jual Final</div>
+                    <div class="fw-bold font-monospace text-primary sim-out-final">Rp {{ row.final_price_rp | intcomma }}</div>
+                  </div>
+                  <div class="col-6 col-md-3">
+                    <div class="text-muted" style="font-size:.7rem;">Estimasi PPh</div>
+                    <div class="fw-bold font-monospace text-danger sim-out-pph">Rp {{ row.pph_amount_rp | intcomma }}</div>
+                  </div>
+                  <div class="col-6 col-md-3">
+                    <div class="text-muted" style="font-size:.7rem;">Net Profit Riil</div>
+                    <div class="fw-bold font-monospace text-success sim-out-profit">Rp {{ row.net_profit_rp | intcomma }} ({{ row.net_profit_pct_fmt }})</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-save me-1"></i> Simpan Aturan Harga</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+{% endblock %}
+
+{% block page_js %}
+<script>
+(function () {
+  function fmtRp(n) {
+    const r = Math.round(Number(n) || 0);
+    return (r < 0 ? '-Rp ' : 'Rp ') + Math.abs(r).toLocaleString('id-ID');
+  }
+
+  document.querySelectorAll('.pricing-sim-modal').forEach(function (modal) {
+    const hpp = Number(modal.dataset.hpp) || 0;
+    const weight = Number(modal.dataset.weight) || 0;
+    const regShip = Number(modal.dataset.regionShip) || 0;
+    const regHand = Number(modal.dataset.regionHand) || 0;
+
+    function recalc() {
+      const shipOvRaw = (modal.querySelector('[name="shipping_override_flat"]').value || '').trim();
+      const handOvRaw = (modal.querySelector('[name="handling_fee_override"]').value || '').trim();
+      const otherCost = Math.max(0, Number(modal.querySelector('[name="other_cost"]').value) || 0);
+      const marginType = modal.querySelector('[name="margin_type"]').value;
+      const marginVal = Number(modal.querySelector('[name="margin_value"]').value) || 0;
+      const rounding = Math.max(1, Number(modal.querySelector('[name="rounding_multiple"]').value) || 1000);
+      const applyPph = modal.querySelector('[name="apply_pph_final"]').checked;
+      const pphRate = Math.max(0, Number(modal.querySelector('[name="pph_rate_percent"]').value) || 0);
+
+      const ship = shipOvRaw !== '' ? Math.max(0, Number(shipOvRaw) || 0) : weight * regShip;
+      const hand = handOvRaw !== '' ? Math.max(0, Number(handOvRaw) || 0) : regHand;
+      const landed = hpp + ship + hand + otherCost;
+      const raw = marginType === 'FIXED_RP' ? landed + marginVal : landed * (1 + marginVal / 100);
+      const finalPrice = raw > 0 ? Math.ceil(raw / rounding) * rounding : 0;
+      const pph = applyPph ? finalPrice * (pphRate / 100) : 0;
+      const netProfit = finalPrice - landed - pph;
+      const netPct = finalPrice > 0 ? (netProfit / finalPrice) * 100 : 0;
+
+      modal.querySelector('.sim-out-landed').textContent = fmtRp(landed);
+      modal.querySelector('.sim-out-final').textContent = fmtRp(finalPrice);
+      modal.querySelector('.sim-out-pph').textContent = fmtRp(pph);
+      const profEl = modal.querySelector('.sim-out-profit');
+      profEl.textContent = fmtRp(netProfit) + ' (' + netPct.toFixed(2) + '%)';
+      profEl.className = 'fw-bold font-monospace sim-out-profit ' + (netProfit <= 0 ? 'text-danger' : netPct < 5 ? 'text-warning' : 'text-success');
+    }
+
+    modal.querySelectorAll('.sim-input').forEach(function (inp) {
+      inp.addEventListener('input', recalc);
+      inp.addEventListener('change', recalc);
+    });
+  });
+})();
+</script>
+{% endblock %}
+

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ catalog.title }} - {{ catalog.region_name }}</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+  <style>
+    body {
+      background-color: #f1f5f9;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      color: #0f172a;
+    }
+    .catalog-hero {
+      background: linear-gradient(135deg, #0f2952 0%, #1e40af 100%);
+      color: #ffffff;
+      border-bottom: 4px solid #f59e0b;
+    }
+    .product-card {
+      border: 1px solid #e2e8f0;
+      border-radius: .85rem;
+      overflow: hidden;
+      background: #ffffff;
+      transition: transform .15s ease, box-shadow .15s ease;
+    }
+    .product-card:hover {
+      transform: translateY(-3px);
+      box-shadow: 0 12px 24px rgba(15, 23, 42, .08);
+    }
+    .product-img-wrap {
+      position: relative;
+      height: 190px;
+      background: #f8fafc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .product-img-wrap img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      padding: .5rem;
+    }
+    .product-badge {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: .72rem;
+      font-weight: 700;
+      letter-spacing: .02em;
+    }
+    .price-box {
+      background: #eff6ff;
+      color: #1e3a8a;
+      border-top: 1px solid #dbeafe;
+      padding: .7rem 1rem;
+      font-size: 1.15rem;
+      font-weight: 800;
+    }
+  </style>
+</head>
+<body>
+  {% if is_preview_mode %}
+  <div class="bg-warning text-dark py-2 px-3 small fw-semibold text-center border-bottom">
+    <i class="fas fa-eye me-1"></i> Mode Preview Internal — Tampilan ini identik dengan katalog publik (tanpa data modal/supplier/margin).
+    <a href="/inventory/katalog/generator/" class="ms-2 text-dark text-decoration-underline">Kembali ke Generator</a>
+  </div>
+  {% endif %}
+
+  <header class="catalog-hero py-4 mb-4">
+    <div class="container">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
+        <div class="d-flex align-items-center gap-3">
+          {% if catalog.entity_logo_url %}
+          <img src="{{ catalog.entity_logo_url }}" alt="{{ catalog.entity_name }}" class="rounded bg-white p-1" style="height:56px;width:56px;object-fit:contain;">
+          {% endif %}
+          <div>
+            {% if catalog.entity_name %}
+            <div class="small text-uppercase opacity-75 fw-semibold">{{ catalog.entity_name }}</div>
+            {% endif %}
+            <h1 class="h3 fw-bold mb-1">{{ catalog.title }}</h1>
+            <div class="d-flex flex-wrap align-items-center gap-2 small">
+              <span class="badge bg-warning text-dark fw-semibold px-2 py-1">
+                <i class="fas fa-map-marker-alt me-1"></i>Wilayah: {{ catalog.region_name }}
+              </span>
+              {% if catalog.valid_until_text %}
+              <span class="badge bg-light text-dark px-2 py-1">
+                <i class="far fa-calendar-check me-1"></i>{{ catalog.valid_until_text }}
+              </span>
+              {% endif %}
+            </div>
+          </div>
+        </div>
+
+        <div class="d-flex flex-wrap gap-2">
+          {% if not is_preview_mode %}
+          <a href="/katalog/{{ catalog.slug }}/pdf/" class="btn btn-warning fw-bold shadow-sm">
+            <i class="fas fa-file-pdf me-1"></i> Download PDF
+          </a>
+          {% endif %}
+          {% if catalog.whatsapp_url %}
+          <a href="{{ catalog.whatsapp_url }}" target="_blank" rel="noopener" class="btn btn-success fw-semibold shadow-sm">
+            <i class="fab fa-whatsapp me-1"></i> Pesan via WA
+          </a>
+          {% endif %}
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container pb-5">
+    <div class="row align-items-center justify-content-between g-2 mb-3">
+      <div class="col-md-6">
+        <div class="input-group input-group-sm shadow-sm">
+          <span class="input-group-text bg-white border-end-0"><i class="fas fa-search text-muted"></i></span>
+          <input type="text" id="catalog-search" class="form-control border-start-0" placeholder="Cari nama produk atau kemasan...">
+        </div>
+      </div>
+      <div class="col-md-auto text-muted small">
+        Menampilkan <strong id="visible-count">{{ catalog.items | length }}</strong> produk
+      </div>
+    </div>
+
+    <div class="row g-3" id="catalog-grid">
+      {% for item in catalog.items %}
+      <div class="col-6 col-md-4 col-lg-3 catalog-item" data-search="{{ item.name | lower }} {{ item.unit | lower }} {{ item.badge | lower }}">
+        <div class="product-card h-100 d-flex flex-column shadow-sm">
+          <div class="product-img-wrap">
+            {% if item.badge %}
+            <span class="badge bg-danger product-badge shadow-sm">{{ item.badge }}</span>
+            {% endif %}
+            {% if item.image_url %}
+            <img src="{{ item.image_url }}" alt="{{ item.name }}" loading="lazy">
+            {% else %}
+            <div class="text-center text-muted opacity-50">
+              <i class="fas fa-box-open fa-3x mb-1"></i>
+              <div style="font-size:.75rem;">Foto Produk</div>
+            </div>
+            {% endif %}
+          </div>
+          <div class="p-3 flex-grow-1 d-flex flex-column">
+            <h2 class="h6 fw-bold mb-1" style="line-height:1.35;">{{ item.name }}</h2>
+            <div class="small text-muted mt-auto">
+              <i class="fas fa-cube me-1"></i>Kemasan: {{ item.unit }}
+            </div>
+          </div>
+          <div class="price-box d-flex justify-content-between align-items-center">
+            <span>{{ item.final_price_fmt }}</span>
+          </div>
+        </div>
+      </div>
+      {% else %}
+      <div class="col-12">
+        <div class="alert alert-light border text-center py-5 text-muted">
+          Belum ada produk dalam katalog ini.
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </main>
+
+  <footer class="bg-white border-top py-4 mt-4">
+    <div class="container d-flex flex-wrap justify-content-between align-items-center gap-2 small text-muted">
+      <div>
+        <strong>{{ catalog.entity_name | default(value=catalog.title) }}</strong> — Katalog Wilayah {{ catalog.region_name }}
+        {% if catalog.valid_until_text %} • {{ catalog.valid_until_text }}{% endif %}
+      </div>
+      {% if catalog.whatsapp_contact %}
+      <div>
+        <i class="fab fa-whatsapp text-success me-1"></i> Kontak Pemesanan:
+        {% if catalog.whatsapp_url %}
+        <a href="{{ catalog.whatsapp_url }}" target="_blank" rel="noopener" class="fw-bold text-success text-decoration-none">{{ catalog.whatsapp_contact }}</a>
+        {% else %}
+        <strong class="text-dark">{{ catalog.whatsapp_contact }}</strong>
+        {% endif %}
+      </div>
+      {% endif %}
+    </div>
+  </footer>
+
+  <script>
+  (function () {
+    const input = document.getElementById('catalog-search');
+    const items = document.querySelectorAll('.catalog-item');
+    const counter = document.getElementById('visible-count');
+    if (!input) return;
+    input.addEventListener('input', function () {
+      const q = (input.value || '').trim().toLowerCase();
+      let shown = 0;
+      items.forEach(function (el) {
+        const hay = el.dataset.search || '';
+        const ok = !q || hay.indexOf(q) !== -1;
+        el.classList.toggle('d-none', !ok);
+        if (ok) shown++;
+      });
+      if (counter) counter.textContent = String(shown);
+    });
+  })();
+  </script>
+</body>
+</html>
+

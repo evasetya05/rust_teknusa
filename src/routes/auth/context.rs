@@ -25,6 +25,7 @@ pub const ALL_APP_CHOICES: &[(&str, &str)] = &[
     ("kanban", "Kanban & Kanban Calendar"),
     ("gantt", "Gantt Chart"),
     ("mind_map", "Mind Map"),
+    ("inventory", "Inventory & Katalog Harga"),
 ];
 
 pub fn required_app_for_path(path: &str) -> Option<&'static str> {
@@ -42,6 +43,8 @@ pub fn required_app_for_path(path: &str) -> Option<&'static str> {
         Some("gantt")
     } else if path.starts_with("/mind_map") {
         Some("mind_map")
+    } else if path.starts_with("/inventory") {
+        Some("inventory")
     } else if path.starts_with("/entity") && path != "/entity/select/" {
         Some("entity")
     } else if path.starts_with("/agent") {
@@ -442,6 +445,41 @@ pub fn build_sidebar_menu(
             url: "/mind_map/".to_string(),
             active: path.starts_with("/mind_map"),
             indent: false,
+            class: String::new(),
+        });
+    }
+
+    if is_admin || allowed_apps.contains("inventory") {
+        app_items.push(SidebarItem {
+            title: "Katalog & Harga".to_string(),
+            icon: "fas fa-tags".to_string(),
+            url: "/inventory/katalog/".to_string(),
+            active: path == "/inventory/katalog/" || path == "/inventory/katalog",
+            indent: false,
+            class: String::new(),
+        });
+        app_items.push(SidebarItem {
+            title: "Produk & Supplier".to_string(),
+            icon: "fas fa-boxes".to_string(),
+            url: "/inventory/katalog/products/".to_string(),
+            active: path.starts_with("/inventory/katalog/products"),
+            indent: true,
+            class: String::new(),
+        });
+        app_items.push(SidebarItem {
+            title: "Wilayah & Ongkir".to_string(),
+            icon: "fas fa-truck".to_string(),
+            url: "/inventory/katalog/regions/".to_string(),
+            active: path.starts_with("/inventory/katalog/regions"),
+            indent: true,
+            class: String::new(),
+        });
+        app_items.push(SidebarItem {
+            title: "Generator Katalog PDF".to_string(),
+            icon: "fas fa-file-pdf".to_string(),
+            url: "/inventory/katalog/generator/".to_string(),
+            active: path.starts_with("/inventory/katalog/generator"),
+            indent: true,
             class: String::new(),
         });
     }
