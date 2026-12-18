@@ -30,12 +30,25 @@
             <input type="text" name="slug" class="form-control form-control-sm" placeholder="Otomatis dari nama daerah">
           </div>
           <div class="mb-2">
-            <label class="form-label small fw-bold">Tarif Ongkir per Kg (Rp) *</label>
+            <label class="form-label small fw-bold">Tarif Ongkir Outbound / Kg (Rp) *</label>
             <input type="number" step="1" min="0" name="shipping_rate_per_kg" class="form-control form-control-sm" value="0" required>
+            <div class="form-text" style="font-size:.72rem;">Ongkir tahap 2 (Gudang Saya → Desa tujuan).</div>
           </div>
           <div class="mb-2">
-            <label class="form-label small fw-bold">Biaya Bongkar Muat Standar / Satuan (Rp) *</label>
+            <label class="form-label small fw-bold">Bongkar Muat 2 Standar / Satuan (Rp) *</label>
             <input type="number" step="1" min="0" name="default_handling_fee" class="form-control form-control-sm" value="0" required>
+          </div>
+          <div class="p-2 rounded bg-light border mb-2">
+            <div class="small fw-bold text-primary mb-1"><i class="fas fa-exchange-alt me-1"></i>Default Double Handling (Tahap 1 — Inbound)</div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold mb-0">Ongkir Inbound / Satuan (Rp)</label>
+              <input type="number" step="1" min="0" name="default_inbound_shipping_fee" class="form-control form-control-sm" value="0">
+            </div>
+            <div>
+              <label class="form-label small fw-bold mb-0">Bongkar Muat 1 / Satuan (Rp)</label>
+              <input type="number" step="1" min="0" name="default_inbound_handling_fee" class="form-control form-control-sm" value="0">
+            </div>
+            <div class="form-text" style="font-size:.7rem;">Dipakai saat mode 2× Handling diaktifkan di Proyeksi Harga.</div>
           </div>
           <div class="mb-3">
             <label class="form-label small fw-bold">Kontak WA Footer Wilayah (Opsional)</label>
@@ -56,8 +69,8 @@
             <thead class="table-light">
               <tr>
                 <th class="ps-3">Daerah Tujuan</th>
-                <th class="text-end">Ongkir / Kg</th>
-                <th class="text-end">Bongkar Muat Std</th>
+                <th class="text-end">Inbound Std (Tahap 1)</th>
+                <th class="text-end">Outbound (Tahap 2)</th>
                 <th>Kontak WA</th>
                 <th class="pe-3 text-end">Aksi</th>
               </tr>
@@ -69,8 +82,14 @@
                   <div class="fw-bold">{{ r.name }}</div>
                   <div class="text-muted font-monospace" style="font-size:.72rem;">{{ r.slug }}</div>
                 </td>
-                <td class="text-end font-monospace">Rp {{ r.shipping_rate_rp | intcomma }}</td>
-                <td class="text-end font-monospace">Rp {{ r.default_handling_rp | intcomma }}</td>
+                <td class="text-end font-monospace">
+                  <div>Ongkir 1: Rp {{ r.default_inbound_shipping_rp | intcomma }}</div>
+                  <div class="text-muted" style="font-size:.72rem;">BM 1: Rp {{ r.default_inbound_handling_rp | intcomma }}</div>
+                </td>
+                <td class="text-end font-monospace">
+                  <div>Rp {{ r.shipping_rate_rp | intcomma }}/kg</div>
+                  <div class="text-muted" style="font-size:.72rem;">BM 2: Rp {{ r.default_handling_rp | intcomma }}</div>
+                </td>
                 <td>{{ r.whatsapp_contact | default(value="-") }}</td>
                 <td class="pe-3 text-end text-nowrap">
                   <a href="/inventory/katalog/?region_id={{ r.id }}" class="btn btn-sm btn-outline-primary py-0 px-2">Proyeksi</a>
@@ -112,12 +131,25 @@
             <input type="text" name="slug" class="form-control form-control-sm" value="{{ r.slug }}">
           </div>
           <div class="mb-2">
-            <label class="form-label small fw-bold">Tarif Ongkir per Kg (Rp)</label>
+            <label class="form-label small fw-bold">Tarif Ongkir Outbound per Kg (Rp)</label>
             <input type="number" step="1" min="0" name="shipping_rate_per_kg" class="form-control form-control-sm" value="{{ r.shipping_rate_rp }}">
           </div>
           <div class="mb-2">
-            <label class="form-label small fw-bold">Biaya Bongkar Muat Standar / Satuan (Rp)</label>
+            <label class="form-label small fw-bold">Bongkar Muat 2 Standar / Satuan (Rp)</label>
             <input type="number" step="1" min="0" name="default_handling_fee" class="form-control form-control-sm" value="{{ r.default_handling_rp }}">
+          </div>
+          <div class="p-2 rounded bg-light border mb-2">
+            <div class="small fw-bold text-primary mb-1">Default Double Handling (Tahap 1 — Inbound)</div>
+            <div class="row g-2">
+              <div class="col-6">
+                <label class="form-label small fw-bold mb-0">Ongkir Inbound (Rp)</label>
+                <input type="number" step="1" min="0" name="default_inbound_shipping_fee" class="form-control form-control-sm" value="{{ r.default_inbound_shipping_rp }}">
+              </div>
+              <div class="col-6">
+                <label class="form-label small fw-bold mb-0">Bongkar Muat 1 (Rp)</label>
+                <input type="number" step="1" min="0" name="default_inbound_handling_fee" class="form-control form-control-sm" value="{{ r.default_inbound_handling_rp }}">
+              </div>
+            </div>
           </div>
           <div class="mb-2">
             <label class="form-label small fw-bold">Kontak WA Footer</label>

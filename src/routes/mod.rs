@@ -303,6 +303,10 @@ pub fn build_router() -> Router<AppState> {
             post(inventory::katalog::supplier_create_post),
         )
         .route(
+            "/inventory/katalog/suppliers/:supplier_id/link-product/",
+            post(inventory::katalog::supplier_link_product_post),
+        )
+        .route(
             "/inventory/katalog/products/:pk/supplier-price/add/",
             post(inventory::katalog::supplier_price_add_post),
         )

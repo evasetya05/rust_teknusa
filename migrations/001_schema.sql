@@ -645,6 +645,8 @@ CREATE TABLE IF NOT EXISTS catalog_regions (
     slug varchar(150) NOT NULL,
     shipping_rate_per_kg DECIMAL(12,2) NOT NULL DEFAULT 0,
     default_handling_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+    default_inbound_shipping_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
+    default_inbound_handling_fee DECIMAL(12,2) NOT NULL DEFAULT 0,
     whatsapp_contact varchar(50) DEFAULT NULL,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -652,11 +654,17 @@ CREATE TABLE IF NOT EXISTS catalog_regions (
     CONSTRAINT catalog_regions_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE
 );
 
+ALTER TABLE catalog_regions ADD COLUMN IF NOT EXISTS default_inbound_shipping_fee DECIMAL(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE catalog_regions ADD COLUMN IF NOT EXISTS default_inbound_handling_fee DECIMAL(12,2) NOT NULL DEFAULT 0;
+
 CREATE TABLE IF NOT EXISTS catalog_pricing_rules (
     id BIGSERIAL PRIMARY KEY,
     entity_id char(32) DEFAULT NULL,
     product_id BIGINT NOT NULL,
     region_id BIGINT NOT NULL,
+    is_double_handling BOOLEAN NOT NULL DEFAULT FALSE,
+    inbound_shipping_fee DECIMAL(12,2) DEFAULT NULL,
+    inbound_handling_fee DECIMAL(12,2) DEFAULT NULL,
     shipping_override_flat DECIMAL(12,2) DEFAULT NULL,
     handling_fee_override DECIMAL(12,2) DEFAULT NULL,
     other_cost DECIMAL(12,2) NOT NULL DEFAULT 0,
@@ -665,6 +673,9 @@ CREATE TABLE IF NOT EXISTS catalog_pricing_rules (
     rounding_multiple INTEGER NOT NULL DEFAULT 1000,
     apply_pph_final BOOLEAN NOT NULL DEFAULT FALSE,
     pph_rate_percent DECIMAL(5,3) NOT NULL DEFAULT 0.500,
+    retailer_margin_type varchar(20) NOT NULL DEFAULT 'FIXED_RP',
+    retailer_margin_value DECIMAL(12,2) NOT NULL DEFAULT 0,
+    retailer_rounding_multiple INTEGER NOT NULL DEFAULT 1000,
     is_active BOOLEAN NOT NULL DEFAULT TRUE,
     updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     CONSTRAINT catalog_pricing_rules_uniq UNIQUE (product_id, region_id),
@@ -672,6 +683,13 @@ CREATE TABLE IF NOT EXISTS catalog_pricing_rules (
     CONSTRAINT catalog_pr_product_fk FOREIGN KEY (product_id) REFERENCES ledger_product (id) ON DELETE CASCADE,
     CONSTRAINT catalog_pr_region_fk FOREIGN KEY (region_id) REFERENCES catalog_regions (id) ON DELETE CASCADE
 );
+
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS is_double_handling BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS inbound_shipping_fee DECIMAL(12,2) DEFAULT NULL;
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS inbound_handling_fee DECIMAL(12,2) DEFAULT NULL;
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS retailer_margin_type varchar(20) NOT NULL DEFAULT 'FIXED_RP';
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS retailer_margin_value DECIMAL(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE catalog_pricing_rules ADD COLUMN IF NOT EXISTS retailer_rounding_multiple INTEGER NOT NULL DEFAULT 1000;
 
 CREATE TABLE IF NOT EXISTS catalog_publications (
     id BIGSERIAL PRIMARY KEY,

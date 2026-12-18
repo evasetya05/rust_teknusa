@@ -17,13 +17,15 @@ use crate::state::AppState;
 use pdf::{compress_and_save_product_image, generate_catalog_pdf};
 use pricing::slugify;
 use repository::{
-    build_ad_hoc_public_catalog, build_projection_rows, fetch_one_region,
-    fetch_pricing_rules_for_region, fetch_products_with_suppliers, fetch_public_catalog_by_slug,
-    fetch_publications, fetch_regions, fetch_suppliers,
+    attach_region_prices_to_products, build_ad_hoc_public_catalog, build_projection_rows,
+    build_supplier_catalog_groups, fetch_one_region, fetch_pricing_rules_for_region,
+    fetch_products_with_suppliers, fetch_public_catalog_by_slug, fetch_publications, fetch_regions,
+    fetch_suppliers,
 };
 use types::{
     first_val, parse_f64_or, parse_multi_form, parse_opt_f64, GeneratorPageQuery, PricingPageQuery,
-    PricingRuleForm, RegionForm, SupplierCreateForm, SupplierPriceEditForm, SupplierPriceForm,
+    PricingRuleForm, RegionForm, SupplierCreateForm, SupplierLinkProductForm,
+    SupplierPriceEditForm, SupplierPriceForm,
 };
 
 fn f64_to_dec(val: f64) -> Decimal {
@@ -125,6 +127,13 @@ pub async fn pricing_rule_save_post(
         return redirect_with_session(&state, &session.payload, "/inventory/katalog/");
     };
 
+    let is_double_handling = form
+        .is_double_handling
+        .as_deref()
+        .map(|v| v == "1" || v == "on" || v == "true")
+        .unwrap_or(false);
+    let inbound_shipping = parse_opt_f64(&form.inbound_shipping_fee).map(|v| f64_to_dec(v.max(0.0)));
+    let inbound_handling = parse_opt_f64(&form.inbound_handling_fee).map(|v| f64_to_dec(v.max(0.0)));
     let shipping_override = parse_opt_f64(&form.shipping_override_flat).map(f64_to_dec);
     let handling_override = parse_opt_f64(&form.handling_fee_override).map(f64_to_dec);
     let other_cost = f64_to_dec(parse_f64_or(&form.other_cost, 0.0).max(0.0));
@@ -146,14 +155,31 @@ pub async fn pricing_rule_save_post(
         .map(|v| v == "1" || v == "on" || v == "true")
         .unwrap_or(false);
     let pph_rate = f64_to_dec(parse_f64_or(&form.pph_rate_percent, 0.5).max(0.0));
+    let retailer_margin_type = if form.retailer_margin_type.trim().eq_ignore_ascii_case("PERCENT") {
+        "PERCENT"
+    } else {
+        "FIXED_RP"
+    };
+    let retailer_margin_value = f64_to_dec(parse_f64_or(&form.retailer_margin_value, 0.0).max(0.0));
+    let retailer_rounding_multiple = form
+        .retailer_rounding_multiple
+        .trim()
+        .parse::<i32>()
+        .unwrap_or(1000)
+        .max(1);
 
     let res = crate::db::pg_query(
         "INSERT INTO catalog_pricing_rules
-         (entity_id, product_id, region_id, shipping_override_flat, handling_fee_override,
+         (entity_id, product_id, region_id, is_double_handling, inbound_shipping_fee,
+          inbound_handling_fee, shipping_override_flat, handling_fee_override,
           other_cost, margin_type, margin_value, rounding_multiple, apply_pph_final,
-          pph_rate_percent, is_active, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
+          pph_rate_percent, retailer_margin_type, retailer_margin_value,
+          retailer_rounding_multiple, is_active, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP)
          ON CONFLICT (product_id, region_id) DO UPDATE SET
+           is_double_handling = EXCLUDED.is_double_handling,
+           inbound_shipping_fee = EXCLUDED.inbound_shipping_fee,
+           inbound_handling_fee = EXCLUDED.inbound_handling_fee,
            shipping_override_flat = EXCLUDED.shipping_override_flat,
            handling_fee_override = EXCLUDED.handling_fee_override,
            other_cost = EXCLUDED.other_cost,
@@ -162,11 +188,17 @@ pub async fn pricing_rule_save_post(
            rounding_multiple = EXCLUDED.rounding_multiple,
            apply_pph_final = EXCLUDED.apply_pph_final,
            pph_rate_percent = EXCLUDED.pph_rate_percent,
+           retailer_margin_type = EXCLUDED.retailer_margin_type,
+           retailer_margin_value = EXCLUDED.retailer_margin_value,
+           retailer_rounding_multiple = EXCLUDED.retailer_rounding_multiple,
            updated_at = CURRENT_TIMESTAMP",
     )
     .bind(eid)
     .bind(product_id)
     .bind(region_id)
+    .bind(is_double_handling)
+    .bind(inbound_shipping)
+    .bind(inbound_handling)
     .bind(shipping_override)
     .bind(handling_override)
     .bind(other_cost)
@@ -175,6 +207,9 @@ pub async fn pricing_rule_save_post(
     .bind(rounding_multiple)
     .bind(apply_pph_final)
     .bind(pph_rate)
+    .bind(retailer_margin_type)
+    .bind(retailer_margin_value)
+    .bind(retailer_rounding_multiple)
     .execute(&state.db)
     .await;
 
@@ -199,12 +234,17 @@ pub async fn products_list(State(state): State<AppState>, session: SessionContex
         return resp;
     }
     let eid = session.entity_filter_id();
-    let products = fetch_products_with_suppliers(&state, eid.as_deref()).await;
+    let mut products = fetch_products_with_suppliers(&state, eid.as_deref()).await;
     let suppliers = fetch_suppliers(&state, eid.as_deref()).await;
+    let regions = fetch_regions(&state, eid.as_deref()).await;
+    attach_region_prices_to_products(&state, &mut products, &regions).await;
+    let supplier_groups = build_supplier_catalog_groups(&suppliers, &products);
 
     let mut ctx = Context::new();
     ctx.insert("products", &products);
     ctx.insert("suppliers", &suppliers);
+    ctx.insert("supplier_groups", &supplier_groups);
+    ctx.insert("regions", &regions);
     render_page(&state, &session, "inventory/katalog/admin_products.html", ctx)
 }
 
@@ -505,6 +545,29 @@ pub async fn supplier_create_post(
         Err(e) => session.push_flash("error", format!("Gagal menambah supplier: {}", e)),
     }
     redirect_with_session(&state, &session.payload, "/inventory/katalog/products/")
+}
+
+pub async fn supplier_link_product_post(
+    State(state): State<AppState>,
+    mut session: SessionContext,
+    AxumPath(supplier_id): AxumPath<i64>,
+    Form(form): Form<SupplierLinkProductForm>,
+) -> Response {
+    if let Err(resp) = session.require_auth_redirect() {
+        return resp;
+    }
+    let Ok(product_id) = form.product_id.trim().parse::<i64>() else {
+        session.push_flash("error", "Pilih produk terlebih dahulu.");
+        return redirect_with_session(&state, &session.payload, "/inventory/katalog/products/#tab-suppliers");
+    };
+    let forwarded = SupplierPriceForm {
+        supplier_id: supplier_id.to_string(),
+        buy_price: form.buy_price,
+        ppn_mode: form.ppn_mode,
+        notes: form.notes,
+        set_active: form.set_active,
+    };
+    supplier_price_add_post(State(state), session, AxumPath(product_id), Form(forwarded)).await
 }
 
 pub async fn supplier_price_add_post(
@@ -891,6 +954,8 @@ pub async fn region_create_post(
     };
     let ship = f64_to_dec(parse_f64_or(&form.shipping_rate_per_kg, 0.0).max(0.0));
     let hand = f64_to_dec(parse_f64_or(&form.default_handling_fee, 0.0).max(0.0));
+    let in_ship = f64_to_dec(parse_f64_or(&form.default_inbound_shipping_fee, 0.0).max(0.0));
+    let in_hand = f64_to_dec(parse_f64_or(&form.default_inbound_handling_fee, 0.0).max(0.0));
     let wa = if form.whatsapp_contact.trim().is_empty() {
         None
     } else {
@@ -899,14 +964,17 @@ pub async fn region_create_post(
 
     let res = crate::db::pg_query(
         "INSERT INTO catalog_regions
-         (entity_id, name, slug, shipping_rate_per_kg, default_handling_fee, whatsapp_contact, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+         (entity_id, name, slug, shipping_rate_per_kg, default_handling_fee,
+          default_inbound_shipping_fee, default_inbound_handling_fee, whatsapp_contact, is_active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
     )
     .bind(&eid)
     .bind(name)
     .bind(&slug)
     .bind(ship)
     .bind(hand)
+    .bind(in_ship)
+    .bind(in_hand)
     .bind(&wa)
     .execute(&state.db)
     .await;
@@ -939,6 +1007,8 @@ pub async fn region_edit_post(
     };
     let ship = f64_to_dec(parse_f64_or(&form.shipping_rate_per_kg, 0.0).max(0.0));
     let hand = f64_to_dec(parse_f64_or(&form.default_handling_fee, 0.0).max(0.0));
+    let in_ship = f64_to_dec(parse_f64_or(&form.default_inbound_shipping_fee, 0.0).max(0.0));
+    let in_hand = f64_to_dec(parse_f64_or(&form.default_inbound_handling_fee, 0.0).max(0.0));
     let wa = if form.whatsapp_contact.trim().is_empty() {
         None
     } else {
@@ -948,6 +1018,7 @@ pub async fn region_edit_post(
     let _ = crate::db::pg_query(
         "UPDATE catalog_regions
          SET name = ?, slug = ?, shipping_rate_per_kg = ?, default_handling_fee = ?,
+             default_inbound_shipping_fee = ?, default_inbound_handling_fee = ?,
              whatsapp_contact = ?, updated_at = CURRENT_TIMESTAMP
          WHERE id = ?",
     )
@@ -955,6 +1026,8 @@ pub async fn region_edit_post(
     .bind(&slug)
     .bind(ship)
     .bind(hand)
+    .bind(in_ship)
+    .bind(in_hand)
     .bind(&wa)
     .bind(pk)
     .execute(&state.db)

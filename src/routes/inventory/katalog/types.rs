@@ -29,6 +29,40 @@ pub struct SupplierPriceView {
 }
 
 #[derive(Clone, Debug, Serialize)]
+pub struct ProductRegionPriceSummary {
+    pub region_id: i64,
+    pub region_name: String,
+    pub final_price_rp: i64,
+    pub is_double_handling: bool,
+    pub retailer_final_price_rp: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SupplierProductLinkView {
+    pub price_id: i64,
+    pub product_id: i64,
+    pub product_code: String,
+    pub product_name: String,
+    pub unit: String,
+    pub weight_kg: f64,
+    pub buy_price_rp: i64,
+    pub ppn_mode: String,
+    pub ppn_mode_label: String,
+    pub hpp_rp: i64,
+    pub notes: String,
+    pub is_active: bool,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct SupplierCatalogGroup {
+    pub id: i64,
+    pub code: String,
+    pub name: String,
+    pub phone: String,
+    pub products: Vec<SupplierProductLinkView>,
+}
+
+#[derive(Clone, Debug, Serialize)]
 pub struct ProductCatalogView {
     pub id: i64,
     pub entity_id: Option<String>,
@@ -48,6 +82,7 @@ pub struct ProductCatalogView {
     pub active_hpp: f64,
     pub active_hpp_rp: i64,
     pub supplier_prices: Vec<SupplierPriceView>,
+    pub region_prices: Vec<ProductRegionPriceSummary>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -60,6 +95,10 @@ pub struct RegionView {
     pub shipping_rate_rp: i64,
     pub default_handling_fee: f64,
     pub default_handling_rp: i64,
+    pub default_inbound_shipping_fee: f64,
+    pub default_inbound_shipping_rp: i64,
+    pub default_inbound_handling_fee: f64,
+    pub default_inbound_handling_rp: i64,
     pub whatsapp_contact: String,
     pub is_active: bool,
 }
@@ -69,6 +108,9 @@ pub struct PricingRuleView {
     pub id: Option<i64>,
     pub product_id: i64,
     pub region_id: i64,
+    pub is_double_handling: bool,
+    pub inbound_shipping_fee: Option<f64>,
+    pub inbound_handling_fee: Option<f64>,
     pub shipping_override_flat: Option<f64>,
     pub handling_fee_override: Option<f64>,
     pub other_cost: f64,
@@ -77,6 +119,9 @@ pub struct PricingRuleView {
     pub rounding_multiple: i64,
     pub apply_pph_final: bool,
     pub pph_rate_percent: f64,
+    pub retailer_margin_type: String,
+    pub retailer_margin_value: f64,
+    pub retailer_rounding_multiple: i64,
     pub is_active: bool,
 }
 
@@ -97,11 +142,17 @@ pub struct PricingProjectionRow {
     pub ppn_mode_label: String,
     pub has_active_supplier: bool,
     pub hpp_rp: i64,
+    pub is_double_handling: bool,
+    pub inbound_shipping_rp: i64,
+    pub inbound_handling_rp: i64,
+    pub inbound_total_rp: i64,
+    pub warehouse_cost_rp: i64,
     pub shipping_cost_rp: i64,
     pub is_shipping_override: bool,
     pub handling_cost_rp: i64,
     pub is_handling_override: bool,
     pub other_cost_rp: i64,
+    pub outbound_total_rp: i64,
     pub logistics_total_rp: i64,
     pub landed_cost_rp: i64,
     pub margin_type: String,
@@ -116,6 +167,12 @@ pub struct PricingProjectionRow {
     pub net_profit_pct: f64,
     pub net_profit_pct_fmt: String,
     pub profit_status: String,
+    pub retailer_margin_type: String,
+    pub retailer_margin_value: f64,
+    pub retailer_rounding_multiple: i64,
+    pub retailer_final_price_rp: i64,
+    pub retailer_profit_rp: i64,
+    pub retailer_profit_pct_fmt: String,
     pub rule: PricingRuleView,
 }
 
@@ -187,6 +244,10 @@ pub struct RegionForm {
     #[serde(default)]
     pub default_handling_fee: String,
     #[serde(default)]
+    pub default_inbound_shipping_fee: String,
+    #[serde(default)]
+    pub default_inbound_handling_fee: String,
+    #[serde(default)]
     pub whatsapp_contact: String,
 }
 
@@ -225,9 +286,27 @@ pub struct SupplierPriceEditForm {
 }
 
 #[derive(Deserialize)]
+pub struct SupplierLinkProductForm {
+    pub product_id: String,
+    pub buy_price: String,
+    #[serde(default)]
+    pub ppn_mode: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub set_active: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub struct PricingRuleForm {
     pub product_id: String,
     pub region_id: String,
+    #[serde(default)]
+    pub is_double_handling: Option<String>,
+    #[serde(default)]
+    pub inbound_shipping_fee: String,
+    #[serde(default)]
+    pub inbound_handling_fee: String,
     #[serde(default)]
     pub shipping_override_flat: String,
     #[serde(default)]
@@ -244,6 +323,12 @@ pub struct PricingRuleForm {
     pub apply_pph_final: Option<String>,
     #[serde(default)]
     pub pph_rate_percent: String,
+    #[serde(default)]
+    pub retailer_margin_type: String,
+    #[serde(default)]
+    pub retailer_margin_value: String,
+    #[serde(default)]
+    pub retailer_rounding_multiple: String,
 }
 
 pub(crate) fn parse_multi_form(raw: &[u8]) -> HashMap<String, Vec<String>> {

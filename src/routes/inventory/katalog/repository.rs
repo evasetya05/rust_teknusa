@@ -8,8 +8,9 @@ use sqlx::Row;
 use crate::state::AppState;
 use super::pricing::{build_whatsapp_url, compute_hpp, compute_projection, format_rupiah_id, PricingInput};
 use super::types::{
-    ppn_mode_label, PricingProjectionRow, PricingRuleView, ProductCatalogView, PublicCatalogItem,
-    PublicCatalogView, PublicationRow, RegionView, SupplierOption, SupplierPriceView,
+    ppn_mode_label, PricingProjectionRow, PricingRuleView, ProductCatalogView,
+    ProductRegionPriceSummary, PublicCatalogItem, PublicCatalogView, PublicationRow, RegionView,
+    SupplierCatalogGroup, SupplierOption, SupplierPriceView, SupplierProductLinkView,
 };
 
 fn dec_to_f64(d: Option<Decimal>) -> f64 {
@@ -163,6 +164,79 @@ pub(crate) async fn fetch_products_with_suppliers(
                 active_hpp,
                 active_hpp_rp: active_hpp.round() as i64,
                 supplier_prices,
+                region_prices: Vec::new(),
+            }
+        })
+        .collect()
+}
+
+pub(crate) async fn attach_region_prices_to_products(
+    state: &AppState,
+    products: &mut [ProductCatalogView],
+    regions: &[RegionView],
+) {
+    if products.is_empty() || regions.is_empty() {
+        return;
+    }
+    let mut by_product: HashMap<i64, Vec<ProductRegionPriceSummary>> = HashMap::new();
+    for reg in regions {
+        let rules = fetch_pricing_rules_for_region(state, reg.id).await;
+        let rows = build_projection_rows(products, reg, &rules);
+        for row in rows {
+            by_product
+                .entry(row.product_id)
+                .or_default()
+                .push(ProductRegionPriceSummary {
+                    region_id: reg.id,
+                    region_name: reg.name.clone(),
+                    final_price_rp: row.final_price_rp,
+                    is_double_handling: row.is_double_handling,
+                    retailer_final_price_rp: row.retailer_final_price_rp,
+                });
+        }
+    }
+    for prod in products.iter_mut() {
+        prod.region_prices = by_product.remove(&prod.id).unwrap_or_default();
+    }
+}
+
+pub(crate) fn build_supplier_catalog_groups(
+    suppliers: &[SupplierOption],
+    products: &[ProductCatalogView],
+) -> Vec<SupplierCatalogGroup> {
+    let mut links_by_supplier: HashMap<i64, Vec<SupplierProductLinkView>> = HashMap::new();
+    for prod in products {
+        for sp in &prod.supplier_prices {
+            links_by_supplier
+                .entry(sp.supplier_id)
+                .or_default()
+                .push(SupplierProductLinkView {
+                    price_id: sp.id,
+                    product_id: prod.id,
+                    product_code: prod.code.clone(),
+                    product_name: prod.name.clone(),
+                    unit: prod.unit.clone(),
+                    weight_kg: prod.weight_kg,
+                    buy_price_rp: sp.buy_price_rp,
+                    ppn_mode: sp.ppn_mode.clone(),
+                    ppn_mode_label: sp.ppn_mode_label.clone(),
+                    hpp_rp: sp.hpp_rp,
+                    notes: sp.notes.clone(),
+                    is_active: sp.is_active,
+                });
+        }
+    }
+    suppliers
+        .iter()
+        .map(|s| {
+            let mut prods = links_by_supplier.remove(&s.id).unwrap_or_default();
+            prods.sort_by(|a, b| a.product_name.cmp(&b.product_name));
+            SupplierCatalogGroup {
+                id: s.id,
+                code: s.code.clone(),
+                name: s.name.clone(),
+                phone: s.phone.clone(),
+                products: prods,
             }
         })
         .collect()
@@ -171,6 +245,7 @@ pub(crate) async fn fetch_products_with_suppliers(
 pub(crate) async fn fetch_regions(state: &AppState, eid: Option<&str>) -> Vec<RegionView> {
     let mut sql = String::from(
         "SELECT id, entity_id, name, slug, shipping_rate_per_kg, default_handling_fee,
+                default_inbound_shipping_fee, default_inbound_handling_fee,
                 COALESCE(whatsapp_contact, '') AS whatsapp_contact, is_active
          FROM catalog_regions
          WHERE is_active = 1",
@@ -191,6 +266,8 @@ pub(crate) async fn fetch_regions(state: &AppState, eid: Option<&str>) -> Vec<Re
         .map(|r| {
             let ship = dec_to_f64(r.try_get::<Decimal, _>("shipping_rate_per_kg").ok());
             let hand = dec_to_f64(r.try_get::<Decimal, _>("default_handling_fee").ok());
+            let in_ship = dec_to_f64(r.try_get::<Decimal, _>("default_inbound_shipping_fee").ok());
+            let in_hand = dec_to_f64(r.try_get::<Decimal, _>("default_inbound_handling_fee").ok());
             RegionView {
                 id: r.get("id"),
                 entity_id: r.get("entity_id"),
@@ -200,6 +277,10 @@ pub(crate) async fn fetch_regions(state: &AppState, eid: Option<&str>) -> Vec<Re
                 shipping_rate_rp: ship.round() as i64,
                 default_handling_fee: hand,
                 default_handling_rp: hand.round() as i64,
+                default_inbound_shipping_fee: in_ship,
+                default_inbound_shipping_rp: in_ship.round() as i64,
+                default_inbound_handling_fee: in_hand,
+                default_inbound_handling_rp: in_hand.round() as i64,
                 whatsapp_contact: r.get("whatsapp_contact"),
                 is_active: r.get("is_active"),
             }
@@ -210,6 +291,7 @@ pub(crate) async fn fetch_regions(state: &AppState, eid: Option<&str>) -> Vec<Re
 pub(crate) async fn fetch_one_region(state: &AppState, region_id: i64) -> Option<RegionView> {
     let r = crate::db::pg_query(
         "SELECT id, entity_id, name, slug, shipping_rate_per_kg, default_handling_fee,
+                default_inbound_shipping_fee, default_inbound_handling_fee,
                 COALESCE(whatsapp_contact, '') AS whatsapp_contact, is_active
          FROM catalog_regions
          WHERE id = ? LIMIT 1",
@@ -221,6 +303,8 @@ pub(crate) async fn fetch_one_region(state: &AppState, region_id: i64) -> Option
 
     let ship = dec_to_f64(r.try_get::<Decimal, _>("shipping_rate_per_kg").ok());
     let hand = dec_to_f64(r.try_get::<Decimal, _>("default_handling_fee").ok());
+    let in_ship = dec_to_f64(r.try_get::<Decimal, _>("default_inbound_shipping_fee").ok());
+    let in_hand = dec_to_f64(r.try_get::<Decimal, _>("default_inbound_handling_fee").ok());
     Some(RegionView {
         id: r.get("id"),
         entity_id: r.get("entity_id"),
@@ -230,6 +314,10 @@ pub(crate) async fn fetch_one_region(state: &AppState, region_id: i64) -> Option
         shipping_rate_rp: ship.round() as i64,
         default_handling_fee: hand,
         default_handling_rp: hand.round() as i64,
+        default_inbound_shipping_fee: in_ship,
+        default_inbound_shipping_rp: in_ship.round() as i64,
+        default_inbound_handling_fee: in_hand,
+        default_inbound_handling_rp: in_hand.round() as i64,
         whatsapp_contact: r.get("whatsapp_contact"),
         is_active: r.get("is_active"),
     })
@@ -240,9 +328,11 @@ pub(crate) async fn fetch_pricing_rules_for_region(
     region_id: i64,
 ) -> HashMap<i64, PricingRuleView> {
     let rows = crate::db::pg_query(
-        "SELECT id, product_id, region_id, shipping_override_flat, handling_fee_override,
+        "SELECT id, product_id, region_id, is_double_handling, inbound_shipping_fee,
+                inbound_handling_fee, shipping_override_flat, handling_fee_override,
                 other_cost, margin_type, margin_value, rounding_multiple,
-                apply_pph_final, pph_rate_percent, is_active
+                apply_pph_final, pph_rate_percent, retailer_margin_type,
+                retailer_margin_value, retailer_rounding_multiple, is_active
          FROM catalog_pricing_rules
          WHERE region_id = ?",
     )
@@ -254,6 +344,16 @@ pub(crate) async fn fetch_pricing_rules_for_region(
     let mut map = HashMap::new();
     for r in rows {
         let product_id: i64 = r.get("product_id");
+        let in_ship = r
+            .try_get::<Option<Decimal>, _>("inbound_shipping_fee")
+            .ok()
+            .flatten()
+            .and_then(|d| d.to_f64());
+        let in_hand = r
+            .try_get::<Option<Decimal>, _>("inbound_handling_fee")
+            .ok()
+            .flatten()
+            .and_then(|d| d.to_f64());
         let ship_ov = r
             .try_get::<Option<Decimal>, _>("shipping_override_flat")
             .ok()
@@ -268,6 +368,11 @@ pub(crate) async fn fetch_pricing_rules_for_region(
         let margin_value = dec_to_f64(r.try_get::<Decimal, _>("margin_value").ok());
         let pph_rate = dec_to_f64(r.try_get::<Decimal, _>("pph_rate_percent").ok());
         let rounding: i32 = r.try_get("rounding_multiple").unwrap_or(1000);
+        let ret_margin_type: String = r
+            .try_get("retailer_margin_type")
+            .unwrap_or_else(|_| "FIXED_RP".to_string());
+        let ret_margin_val = dec_to_f64(r.try_get::<Decimal, _>("retailer_margin_value").ok());
+        let ret_rounding: i32 = r.try_get("retailer_rounding_multiple").unwrap_or(1000);
 
         map.insert(
             product_id,
@@ -275,6 +380,9 @@ pub(crate) async fn fetch_pricing_rules_for_region(
                 id: Some(r.get("id")),
                 product_id,
                 region_id,
+                is_double_handling: r.try_get("is_double_handling").unwrap_or(false),
+                inbound_shipping_fee: in_ship,
+                inbound_handling_fee: in_hand,
                 shipping_override_flat: ship_ov,
                 handling_fee_override: hand_ov,
                 other_cost,
@@ -283,6 +391,9 @@ pub(crate) async fn fetch_pricing_rules_for_region(
                 rounding_multiple: rounding.max(1) as i64,
                 apply_pph_final: r.get("apply_pph_final"),
                 pph_rate_percent: if pph_rate > 0.0 { pph_rate } else { 0.5 },
+                retailer_margin_type: ret_margin_type,
+                retailer_margin_value: ret_margin_val,
+                retailer_rounding_multiple: ret_rounding.max(1) as i64,
                 is_active: r.get("is_active"),
             },
         );
@@ -302,6 +413,9 @@ pub(crate) fn build_projection_rows(
                 id: None,
                 product_id: prod.id,
                 region_id: region.id,
+                is_double_handling: false,
+                inbound_shipping_fee: None,
+                inbound_handling_fee: None,
                 shipping_override_flat: None,
                 handling_fee_override: None,
                 other_cost: 0.0,
@@ -310,6 +424,9 @@ pub(crate) fn build_projection_rows(
                 rounding_multiple: 1000,
                 apply_pph_final: false,
                 pph_rate_percent: 0.5,
+                retailer_margin_type: "FIXED_RP".to_string(),
+                retailer_margin_value: 0.0,
+                retailer_rounding_multiple: 1000,
                 is_active: true,
             });
 
@@ -319,6 +436,11 @@ pub(crate) fn build_projection_rows(
                 weight_kg: prod.weight_kg,
                 region_shipping_rate_per_kg: region.shipping_rate_per_kg,
                 region_default_handling_fee: region.default_handling_fee,
+                region_default_inbound_shipping: region.default_inbound_shipping_fee,
+                region_default_inbound_handling: region.default_inbound_handling_fee,
+                is_double_handling: rule.is_double_handling,
+                inbound_shipping_override: rule.inbound_shipping_fee,
+                inbound_handling_override: rule.inbound_handling_fee,
                 shipping_override_flat: rule.shipping_override_flat,
                 handling_fee_override: rule.handling_fee_override,
                 other_cost: rule.other_cost,
@@ -327,6 +449,9 @@ pub(crate) fn build_projection_rows(
                 rounding_multiple: rule.rounding_multiple,
                 apply_pph_final: rule.apply_pph_final,
                 pph_rate_percent: rule.pph_rate_percent,
+                retailer_margin_type: rule.retailer_margin_type.clone(),
+                retailer_margin_value: rule.retailer_margin_value,
+                retailer_rounding_multiple: rule.retailer_rounding_multiple,
             });
 
             let net_profit_rp = out.net_profit_rp.round() as i64;
@@ -352,11 +477,17 @@ pub(crate) fn build_projection_rows(
                 ppn_mode_label: prod.active_ppn_mode_label.clone(),
                 has_active_supplier: !prod.active_supplier_name.is_empty(),
                 hpp_rp: out.hpp.round() as i64,
+                is_double_handling: rule.is_double_handling,
+                inbound_shipping_rp: out.inbound_shipping_cost.round() as i64,
+                inbound_handling_rp: out.inbound_handling_cost.round() as i64,
+                inbound_total_rp: out.inbound_total.round() as i64,
+                warehouse_cost_rp: out.warehouse_cost.round() as i64,
                 shipping_cost_rp: out.shipping_cost.round() as i64,
                 is_shipping_override: rule.shipping_override_flat.is_some(),
                 handling_cost_rp: out.handling_cost.round() as i64,
                 is_handling_override: rule.handling_fee_override.is_some(),
                 other_cost_rp: out.other_cost.round() as i64,
+                outbound_total_rp: out.outbound_total.round() as i64,
                 logistics_total_rp: out.logistics_total.round() as i64,
                 landed_cost_rp: out.landed_cost.round() as i64,
                 margin_type: rule.margin_type.clone(),
@@ -371,6 +502,12 @@ pub(crate) fn build_projection_rows(
                 net_profit_pct: out.net_profit_pct,
                 net_profit_pct_fmt: format!("{:.2}%", out.net_profit_pct),
                 profit_status,
+                retailer_margin_type: rule.retailer_margin_type.clone(),
+                retailer_margin_value: rule.retailer_margin_value,
+                retailer_rounding_multiple: rule.retailer_rounding_multiple,
+                retailer_final_price_rp: out.retailer_final_price,
+                retailer_profit_rp: out.retailer_profit_rp.round() as i64,
+                retailer_profit_pct_fmt: format!("{:.2}%", out.retailer_profit_pct),
                 rule,
             }
         })
