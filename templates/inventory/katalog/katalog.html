@@ -146,8 +146,17 @@
               <i class="fas fa-cube me-1"></i>Kemasan: {{ item.unit }}
             </div>
           </div>
-          <div class="price-box d-flex justify-content-between align-items-center">
-            <span>{{ item.final_price_fmt }}</span>
+          <div class="price-box">
+            {% if item.is_call_for_price %}
+              <div class="text-warning-emphasis" style="font-size:.92rem;">
+                <i class="fas fa-phone-alt me-1"></i>{{ item.final_price_fmt }}
+              </div>
+            {% else %}
+              <div>{{ item.final_price_fmt }}</div>
+              {% if item.price_per_kg_fmt %}
+              <div class="small fw-semibold text-secondary" style="font-size:.78rem;">{{ item.price_per_kg_fmt }}</div>
+              {% endif %}
+            {% endif %}
           </div>
         </div>
       </div>

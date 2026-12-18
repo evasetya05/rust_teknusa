@@ -413,9 +413,9 @@ pub fn generate_catalog_pdf(catalog: &PublicCatalogView, media_root: &Path) -> R
             draw_text(
                 &mut content,
                 b"F1",
-                8.2,
+                8.0,
                 cx + img_pad,
-                cy + 36.0,
+                cy + 40.0,
                 0.42,
                 0.47,
                 0.55,
@@ -423,18 +423,50 @@ pub fn generate_catalog_pdf(catalog: &PublicCatalogView, media_root: &Path) -> R
             );
 
             // Price strip at card bottom
-            draw_rect_fill(&mut content, cx + 1.0, cy + 1.0, card_w - 2.0, 27.0, 0.93, 0.96, 1.0);
-            draw_text(
-                &mut content,
-                b"F2",
-                12.0,
-                cx + img_pad,
-                cy + 10.0,
-                0.09,
-                0.24,
-                0.56,
-                &item.final_price_fmt,
-            );
+            draw_rect_fill(&mut content, cx + 1.0, cy + 1.0, card_w - 2.0, 33.0, 0.93, 0.96, 1.0);
+            if item.is_call_for_price {
+                draw_text(
+                    &mut content,
+                    b"F2",
+                    9.0,
+                    cx + img_pad,
+                    cy + 14.0,
+                    0.75,
+                    0.35,
+                    0.05,
+                    &item.final_price_fmt,
+                );
+            } else {
+                let price_y = if item.price_per_kg_fmt.is_empty() {
+                    cy + 13.0
+                } else {
+                    cy + 19.0
+                };
+                draw_text(
+                    &mut content,
+                    b"F2",
+                    11.5,
+                    cx + img_pad,
+                    price_y,
+                    0.09,
+                    0.24,
+                    0.56,
+                    &item.final_price_fmt,
+                );
+                if !item.price_per_kg_fmt.is_empty() {
+                    draw_text(
+                        &mut content,
+                        b"F1",
+                        7.8,
+                        cx + img_pad,
+                        cy + 7.5,
+                        0.32,
+                        0.40,
+                        0.52,
+                        &item.price_per_kg_fmt,
+                    );
+                }
+            }
         }
 
         // Footer bar
@@ -530,21 +562,27 @@ mod tests {
                     product_id: 1,
                     name: "Beras Premium Wangi 25kg".to_string(),
                     unit: "Karung 25kg".to_string(),
+                    weight_kg: 25.0,
                     badge: "Best Seller".to_string(),
                     image_path: None,
                     image_url: None,
                     final_price_rp: 345_000,
                     final_price_fmt: "Rp 345.000".to_string(),
+                    price_per_kg_fmt: "~ Rp 13.800 / kg".to_string(),
+                    is_call_for_price: false,
                 },
                 PublicCatalogItem {
                     product_id: 2,
-                    name: "Minyak Goreng Kemasan 1L".to_string(),
-                    unit: "Dus 12 Pouch".to_string(),
+                    name: "Mikrozibor Micro Zinc Copper".to_string(),
+                    unit: "Sak 25kg".to_string(),
+                    weight_kg: 25.0,
                     badge: "PO".to_string(),
                     image_path: None,
                     image_url: None,
-                    final_price_rp: 198_000,
-                    final_price_fmt: "Rp 198.000".to_string(),
+                    final_price_rp: 0,
+                    final_price_fmt: "Konfirmasi Harga (WA/Telp)".to_string(),
+                    price_per_kg_fmt: String::new(),
+                    is_call_for_price: true,
                 },
             ],
         };

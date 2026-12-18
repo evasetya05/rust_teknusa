@@ -126,11 +126,14 @@ pub struct PublicCatalogItem {
     pub product_id: i64,
     pub name: String,
     pub unit: String,
+    pub weight_kg: f64,
     pub badge: String,
     pub image_path: Option<String>,
     pub image_url: Option<String>,
     pub final_price_rp: i64,
     pub final_price_fmt: String,
+    pub price_per_kg_fmt: String,
+    pub is_call_for_price: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]

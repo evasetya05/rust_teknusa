@@ -431,6 +431,46 @@ pub(crate) async fn fetch_publications(
 /// Builds a strictly sanitized `PublicCatalogView` for a published catalog slug.
 /// Only exposes region, validity, WhatsApp contact, and public product card fields
 /// (name, unit, badge, image, final price). No supplier/HPP/logistics/tax/margin ever leaves here.
+fn build_public_catalog_item(
+    prod: &ProductCatalogView,
+    proj: &PricingProjectionRow,
+) -> PublicCatalogItem {
+    let is_call_for_price = proj.buy_price_rp <= 0 || proj.final_price_rp <= 0;
+    let (final_price_rp, final_price_fmt, price_per_kg_fmt) = if is_call_for_price {
+        (
+            0,
+            "Konfirmasi Harga (WA/Telp)".to_string(),
+            String::new(),
+        )
+    } else {
+        let per_kg = if prod.weight_kg > 1.0 {
+            let kg_price = ((proj.final_price_rp as f64) / prod.weight_kg).round() as i64;
+            format!("~ {} / kg", format_rupiah_id(kg_price))
+        } else {
+            String::new()
+        };
+        (
+            proj.final_price_rp,
+            format_rupiah_id(proj.final_price_rp),
+            per_kg,
+        )
+    };
+
+    PublicCatalogItem {
+        product_id: prod.id,
+        name: prod.name.clone(),
+        unit: prod.unit.clone(),
+        weight_kg: prod.weight_kg,
+        badge: prod.badge.clone(),
+        image_path: prod.image_path.clone(),
+        image_url: prod.image_url.clone(),
+        final_price_rp,
+        final_price_fmt,
+        price_per_kg_fmt,
+        is_call_for_price,
+    }
+}
+
 pub(crate) async fn fetch_public_catalog_by_slug(
     state: &AppState,
     slug: &str,
@@ -475,16 +515,7 @@ pub(crate) async fn fetch_public_catalog_by_slug(
         .filter_map(|pid| {
             let prod = prod_map.get(&pid)?;
             let proj = proj_map.get(&pid)?;
-            Some(PublicCatalogItem {
-                product_id: prod.id,
-                name: prod.name.clone(),
-                unit: prod.unit.clone(),
-                badge: prod.badge.clone(),
-                image_path: prod.image_path.clone(),
-                image_url: prod.image_url.clone(),
-                final_price_rp: proj.final_price_rp,
-                final_price_fmt: format_rupiah_id(proj.final_price_rp),
-            })
+            Some(build_public_catalog_item(prod, proj))
         })
         .collect();
 
@@ -544,16 +575,7 @@ pub(crate) async fn build_ad_hoc_public_catalog(
         .filter_map(|pid| {
             let prod = prod_map.get(pid)?;
             let proj = proj_map.get(pid)?;
-            Some(PublicCatalogItem {
-                product_id: prod.id,
-                name: prod.name.clone(),
-                unit: prod.unit.clone(),
-                badge: prod.badge.clone(),
-                image_path: prod.image_path.clone(),
-                image_url: prod.image_url.clone(),
-                final_price_rp: proj.final_price_rp,
-                final_price_fmt: format_rupiah_id(proj.final_price_rp),
-            })
+            Some(build_public_catalog_item(prod, proj))
         })
         .collect();
 
