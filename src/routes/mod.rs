@@ -307,6 +307,10 @@ pub fn build_router() -> Router<AppState> {
             post(inventory::katalog::supplier_price_add_post),
         )
         .route(
+            "/inventory/katalog/supplier-price/:price_id/edit/",
+            post(inventory::katalog::supplier_price_edit_post),
+        )
+        .route(
             "/inventory/katalog/supplier-price/:price_id/activate/",
             post(inventory::katalog::supplier_price_activate_post),
         )

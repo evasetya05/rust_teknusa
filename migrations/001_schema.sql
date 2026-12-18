@@ -614,6 +614,30 @@ CREATE TABLE IF NOT EXISTS inventory_product_supplier_prices (
     CONSTRAINT inv_psp_supplier_fk FOREIGN KEY (supplier_id) REFERENCES ledger_partner (id) ON DELETE CASCADE
 );
 
+CREATE TABLE IF NOT EXISTS inventory_supplier_price_history (
+    id BIGSERIAL PRIMARY KEY,
+    entity_id char(32) DEFAULT NULL,
+    supplier_price_id BIGINT DEFAULT NULL,
+    product_id BIGINT NOT NULL,
+    supplier_id BIGINT NOT NULL,
+    action varchar(20) NOT NULL DEFAULT 'update',
+    old_buy_price DECIMAL(14,2) DEFAULT NULL,
+    new_buy_price DECIMAL(14,2) DEFAULT NULL,
+    old_ppn_mode varchar(20) DEFAULT NULL,
+    new_ppn_mode varchar(20) DEFAULT NULL,
+    old_notes varchar(255) DEFAULT NULL,
+    new_notes varchar(255) DEFAULT NULL,
+    changed_by varchar(150) DEFAULT NULL,
+    changed_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    CONSTRAINT inv_sph_entity_fk FOREIGN KEY (entity_id) REFERENCES entity_entity (id) ON DELETE CASCADE,
+    CONSTRAINT inv_sph_sp_fk FOREIGN KEY (supplier_price_id) REFERENCES inventory_product_supplier_prices (id) ON DELETE SET NULL,
+    CONSTRAINT inv_sph_product_fk FOREIGN KEY (product_id) REFERENCES ledger_product (id) ON DELETE CASCADE,
+    CONSTRAINT inv_sph_supplier_fk FOREIGN KEY (supplier_id) REFERENCES ledger_partner (id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS inv_sph_prod_changed_idx
+    ON inventory_supplier_price_history (product_id, changed_at DESC);
+
 CREATE TABLE IF NOT EXISTS catalog_regions (
     id BIGSERIAL PRIMARY KEY,
     entity_id char(32) DEFAULT NULL,

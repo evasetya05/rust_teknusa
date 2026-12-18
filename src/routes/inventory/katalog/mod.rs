@@ -23,11 +23,54 @@ use repository::{
 };
 use types::{
     first_val, parse_f64_or, parse_multi_form, parse_opt_f64, GeneratorPageQuery, PricingPageQuery,
-    PricingRuleForm, RegionForm, SupplierCreateForm, SupplierPriceForm,
+    PricingRuleForm, RegionForm, SupplierCreateForm, SupplierPriceEditForm, SupplierPriceForm,
 };
 
 fn f64_to_dec(val: f64) -> Decimal {
     Decimal::from_f64_retain(val).unwrap_or_default()
+}
+
+fn session_username(session: &SessionContext) -> Option<String> {
+    session.user.as_ref().map(|u| u.username.clone())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn log_supplier_price_history(
+    state: &AppState,
+    entity_id: Option<&str>,
+    supplier_price_id: Option<i64>,
+    product_id: i64,
+    supplier_id: i64,
+    action: &str,
+    old_buy_price: Option<Decimal>,
+    new_buy_price: Option<Decimal>,
+    old_ppn_mode: Option<&str>,
+    new_ppn_mode: Option<&str>,
+    old_notes: Option<&str>,
+    new_notes: Option<&str>,
+    changed_by: Option<&str>,
+) {
+    let _ = crate::db::pg_query(
+        "INSERT INTO inventory_supplier_price_history
+         (entity_id, supplier_price_id, product_id, supplier_id, action,
+          old_buy_price, new_buy_price, old_ppn_mode, new_ppn_mode,
+          old_notes, new_notes, changed_by, changed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+    )
+    .bind(entity_id)
+    .bind(supplier_price_id)
+    .bind(product_id)
+    .bind(supplier_id)
+    .bind(action)
+    .bind(old_buy_price)
+    .bind(new_buy_price)
+    .bind(old_ppn_mode)
+    .bind(new_ppn_mode)
+    .bind(old_notes)
+    .bind(new_notes)
+    .bind(changed_by)
+    .execute(&state.db)
+    .await;
 }
 
 // =========================================================================
@@ -292,19 +335,41 @@ pub async fn product_create_post(
         Ok(ok) => {
             let prod_id: i64 = ok.get("id");
             if let (Some(sup_id), Some(buy_p)) = (parsed.supplier_id, parsed.buy_price) {
-                let _ = crate::db::pg_query(
+                let buy_dec = f64_to_dec(buy_p.max(0.0));
+                if let Ok(sp_row) = crate::db::pg_query(
                     "INSERT INTO inventory_product_supplier_prices
                      (entity_id, product_id, supplier_id, buy_price, ppn_mode, notes, is_active, created_at, updated_at)
-                     VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                     VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                     RETURNING id",
                 )
                 .bind(&eid)
                 .bind(prod_id)
                 .bind(sup_id)
-                .bind(f64_to_dec(buy_p.max(0.0)))
+                .bind(buy_dec)
                 .bind(&parsed.ppn_mode)
                 .bind(&parsed.supplier_notes)
-                .execute(&state.db)
-                .await;
+                .fetch_one(&state.db)
+                .await
+                {
+                    let sp_id: i64 = sp_row.get("id");
+                    let actor = session_username(&session);
+                    log_supplier_price_history(
+                        &state,
+                        eid.as_deref(),
+                        Some(sp_id),
+                        prod_id,
+                        sup_id,
+                        "create",
+                        None,
+                        Some(buy_dec),
+                        None,
+                        Some(&parsed.ppn_mode),
+                        None,
+                        Some(&parsed.supplier_notes),
+                        actor.as_deref(),
+                    )
+                    .await;
+                }
             }
             session.push_flash("success", "Produk berhasil ditambahkan.");
         }
@@ -476,34 +541,229 @@ pub async fn supplier_price_add_post(
     .await
     .unwrap_or(0);
 
-    let should_activate = set_active || existing_active == 0;
-    if should_activate {
+    let existing_same = crate::db::pg_query(
+        "SELECT id, entity_id, buy_price, ppn_mode, COALESCE(notes, '') AS notes, is_active
+         FROM inventory_product_supplier_prices
+         WHERE product_id = ? AND supplier_id = ?
+         ORDER BY is_active DESC, id DESC
+         LIMIT 1",
+    )
+    .bind(product_id)
+    .bind(supplier_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+
+    let buy_dec = f64_to_dec(buy_price);
+    let notes_trimmed = form.notes.trim();
+    let actor = session_username(&session);
+
+    if let Some(ex) = existing_same {
+        let sp_id: i64 = ex.get("id");
+        let ex_eid: Option<String> = ex.get("entity_id");
+        let old_buy: Decimal = ex.get("buy_price");
+        let old_ppn: String = ex.get("ppn_mode");
+        let old_notes: String = ex.get("notes");
+        let was_active: bool = ex.get("is_active");
+        let should_activate = set_active || was_active || existing_active == 0;
+
+        if should_activate {
+            let _ = crate::db::pg_query(
+                "UPDATE inventory_product_supplier_prices SET is_active = 0 WHERE product_id = ? AND id <> ?",
+            )
+            .bind(product_id)
+            .bind(sp_id)
+            .execute(&state.db)
+            .await;
+        }
+
+        let res = crate::db::pg_query(
+            "UPDATE inventory_product_supplier_prices
+             SET buy_price = ?, ppn_mode = ?, notes = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+             WHERE id = ?",
+        )
+        .bind(buy_dec)
+        .bind(ppn_mode)
+        .bind(notes_trimmed)
+        .bind(should_activate)
+        .bind(sp_id)
+        .execute(&state.db)
+        .await;
+
+        match res {
+            Ok(_) => {
+                log_supplier_price_history(
+                    &state,
+                    ex_eid.as_deref().or(eid.as_deref()),
+                    Some(sp_id),
+                    product_id,
+                    supplier_id,
+                    "update",
+                    Some(old_buy),
+                    Some(buy_dec),
+                    Some(&old_ppn),
+                    Some(ppn_mode),
+                    Some(&old_notes),
+                    Some(notes_trimmed),
+                    actor.as_deref(),
+                )
+                .await;
+                session.push_flash(
+                    "success",
+                    "Harga supplier sudah ada dan berhasil diperbarui (riwayat tercatat).",
+                );
+            }
+            Err(e) => session.push_flash("error", format!("Gagal memperbarui harga supplier: {}", e)),
+        }
+    } else {
+        let should_activate = set_active || existing_active == 0;
+        if should_activate {
+            let _ = crate::db::pg_query(
+                "UPDATE inventory_product_supplier_prices SET is_active = 0 WHERE product_id = ?",
+            )
+            .bind(product_id)
+            .execute(&state.db)
+            .await;
+        }
+
+        let res = crate::db::pg_query(
+            "INSERT INTO inventory_product_supplier_prices
+             (entity_id, product_id, supplier_id, buy_price, ppn_mode, notes, is_active, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+             RETURNING id",
+        )
+        .bind(&eid)
+        .bind(product_id)
+        .bind(supplier_id)
+        .bind(buy_dec)
+        .bind(ppn_mode)
+        .bind(notes_trimmed)
+        .bind(should_activate)
+        .fetch_one(&state.db)
+        .await;
+
+        match res {
+            Ok(row) => {
+                let sp_id: i64 = row.get("id");
+                log_supplier_price_history(
+                    &state,
+                    eid.as_deref(),
+                    Some(sp_id),
+                    product_id,
+                    supplier_id,
+                    "create",
+                    None,
+                    Some(buy_dec),
+                    None,
+                    Some(ppn_mode),
+                    None,
+                    Some(notes_trimmed),
+                    actor.as_deref(),
+                )
+                .await;
+                session.push_flash("success", "Penawaran harga supplier berhasil ditambahkan.");
+            }
+            Err(e) => session.push_flash("error", format!("Gagal menambah harga supplier: {}", e)),
+        }
+    }
+    redirect_with_session(&state, &session.payload, "/inventory/katalog/products/")
+}
+
+pub async fn supplier_price_edit_post(
+    State(state): State<AppState>,
+    mut session: SessionContext,
+    AxumPath(price_id): AxumPath<i64>,
+    Form(form): Form<SupplierPriceEditForm>,
+) -> Response {
+    if let Err(resp) = session.require_auth_redirect() {
+        return resp;
+    }
+    let existing = crate::db::pg_query(
+        "SELECT id, entity_id, product_id, supplier_id, buy_price, ppn_mode, COALESCE(notes, '') AS notes, is_active
+         FROM inventory_product_supplier_prices
+         WHERE id = ? LIMIT 1",
+    )
+    .bind(price_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+
+    let Some(ex) = existing else {
+        session.push_flash("error", "Data harga supplier tidak ditemukan.");
+        return redirect_with_session(&state, &session.payload, "/inventory/katalog/products/");
+    };
+
+    let ex_eid: Option<String> = ex.get("entity_id");
+    let product_id: i64 = ex.get("product_id");
+    let supplier_id: i64 = ex.get("supplier_id");
+    let old_buy: Decimal = ex.get("buy_price");
+    let old_ppn: String = ex.get("ppn_mode");
+    let old_notes: String = ex.get("notes");
+    let was_active: bool = ex.get("is_active");
+
+    let buy_price = parse_f64_or(&form.buy_price, 0.0).max(0.0);
+    let buy_dec = f64_to_dec(buy_price);
+    let ppn_mode = match form.ppn_mode.trim() {
+        "include_ppn" => "include_ppn",
+        "exclude_ppn" => "exclude_ppn",
+        _ => "non_ppn",
+    };
+    let notes_trimmed = form.notes.trim();
+    let set_active = form
+        .set_active
+        .as_deref()
+        .map(|v| v == "1" || v == "on" || v == "true")
+        .unwrap_or(false);
+    let next_active = was_active || set_active;
+
+    if next_active && !was_active {
         let _ = crate::db::pg_query(
-            "UPDATE inventory_product_supplier_prices SET is_active = 0 WHERE product_id = ?",
+            "UPDATE inventory_product_supplier_prices SET is_active = 0 WHERE product_id = ? AND id <> ?",
         )
         .bind(product_id)
+        .bind(price_id)
         .execute(&state.db)
         .await;
     }
 
     let res = crate::db::pg_query(
-        "INSERT INTO inventory_product_supplier_prices
-         (entity_id, product_id, supplier_id, buy_price, ppn_mode, notes, is_active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        "UPDATE inventory_product_supplier_prices
+         SET buy_price = ?, ppn_mode = ?, notes = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ?",
     )
-    .bind(&eid)
-    .bind(product_id)
-    .bind(supplier_id)
-    .bind(f64_to_dec(buy_price))
+    .bind(buy_dec)
     .bind(ppn_mode)
-    .bind(form.notes.trim())
-    .bind(should_activate)
+    .bind(notes_trimmed)
+    .bind(next_active)
+    .bind(price_id)
     .execute(&state.db)
     .await;
 
     match res {
-        Ok(_) => session.push_flash("success", "Penawaran harga supplier berhasil ditambahkan."),
-        Err(e) => session.push_flash("error", format!("Gagal menambah harga supplier: {}", e)),
+        Ok(_) => {
+            let actor = session_username(&session);
+            log_supplier_price_history(
+                &state,
+                ex_eid.as_deref().or(session.entity_filter_id().as_deref()),
+                Some(price_id),
+                product_id,
+                supplier_id,
+                "update",
+                Some(old_buy),
+                Some(buy_dec),
+                Some(&old_ppn),
+                Some(ppn_mode),
+                Some(&old_notes),
+                Some(notes_trimmed),
+                actor.as_deref(),
+            )
+            .await;
+            session.push_flash(
+                "success",
+                "Harga supplier berhasil diperbarui (riwayat perubahan tercatat).",
+            );
+        }
+        Err(e) => session.push_flash("error", format!("Gagal memperbarui harga supplier: {}", e)),
     }
     redirect_with_session(&state, &session.payload, "/inventory/katalog/products/")
 }
@@ -550,11 +810,47 @@ pub async fn supplier_price_delete_post(
     if let Err(resp) = session.require_auth_redirect() {
         return resp;
     }
+    let existing = crate::db::pg_query(
+        "SELECT entity_id, product_id, supplier_id, buy_price, ppn_mode, COALESCE(notes, '') AS notes
+         FROM inventory_product_supplier_prices WHERE id = ? LIMIT 1",
+    )
+    .bind(price_id)
+    .fetch_optional(&state.db)
+    .await
+    .unwrap_or(None);
+
     let _ = crate::db::pg_query("DELETE FROM inventory_product_supplier_prices WHERE id = ?")
         .bind(price_id)
         .execute(&state.db)
         .await;
-    session.push_flash("success", "Harga supplier dihapus.");
+
+    if let Some(ex) = existing {
+        let ex_eid: Option<String> = ex.get("entity_id");
+        let product_id: i64 = ex.get("product_id");
+        let supplier_id: i64 = ex.get("supplier_id");
+        let old_buy: Decimal = ex.get("buy_price");
+        let old_ppn: String = ex.get("ppn_mode");
+        let old_notes: String = ex.get("notes");
+        let actor = session_username(&session);
+        log_supplier_price_history(
+            &state,
+            ex_eid.as_deref().or(session.entity_filter_id().as_deref()),
+            None,
+            product_id,
+            supplier_id,
+            "delete",
+            Some(old_buy),
+            None,
+            Some(&old_ppn),
+            None,
+            Some(&old_notes),
+            None,
+            actor.as_deref(),
+        )
+        .await;
+    }
+
+    session.push_flash("success", "Harga supplier dihapus (riwayat tercatat).");
     redirect_with_session(&state, &session.payload, "/inventory/katalog/products/")
 }
 

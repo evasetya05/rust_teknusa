@@ -214,6 +214,17 @@ pub struct SupplierPriceForm {
 }
 
 #[derive(Deserialize)]
+pub struct SupplierPriceEditForm {
+    pub buy_price: String,
+    #[serde(default)]
+    pub ppn_mode: String,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub set_active: Option<String>,
+}
+
+#[derive(Deserialize)]
 pub struct PricingRuleForm {
     pub product_id: String,
     pub region_id: String,

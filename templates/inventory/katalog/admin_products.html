@@ -99,8 +99,12 @@
                           <button type="submit" class="btn btn-sm btn-outline-success py-0 px-2">Pakai</button>
                         </form>
                       {% endif %}
+                      <button type="button" class="btn btn-sm btn-outline-primary py-0 px-1"
+                              data-bs-toggle="modal" data-bs-target="#modal-edit-sp-{{ sp.id }}" title="Edit Harga Supplier">
+                        <i class="fas fa-edit"></i>
+                      </button>
                       <form method="post" action="/inventory/katalog/supplier-price/{{ sp.id }}/delete/" class="d-inline" onsubmit="return confirm('Hapus penawaran supplier ini?');">
-                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1"><i class="fas fa-times"></i></button>
+                        <button type="submit" class="btn btn-sm btn-outline-danger py-0 px-1" title="Hapus"><i class="fas fa-times"></i></button>
                       </form>
                     </td>
                   </tr>
@@ -301,15 +305,16 @@
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>
         <div class="modal-body">
-          <div class="mb-2">
-            <label class="form-label small fw-bold">Pilih Supplier *</label>
-            <select name="supplier_id" class="form-select form-select-sm" required>
-              <option value="">-- Pilih Supplier --</option>
-              {% for s in suppliers %}
-              <option value="{{ s.id }}">{{ s.name }}</option>
-              {% endfor %}
-            </select>
-          </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Pilih Supplier *</label>
+              <select name="supplier_id" class="form-select form-select-sm" required>
+                <option value="">-- Pilih Supplier --</option>
+                {% for s in suppliers %}
+                <option value="{{ s.id }}">{{ s.name }}</option>
+                {% endfor %}
+              </select>
+              <div class="form-text small">Jika supplier sudah ada pada produk ini, harga akan diperbarui dan riwayat harga lama otomatis disimpan.</div>
+            </div>
           <div class="mb-2">
             <label class="form-label small fw-bold">Harga Beli (Rp) *</label>
             <input type="number" step="1" min="0" name="buy_price" class="form-control form-control-sm" required>
@@ -331,14 +336,64 @@
             <label class="form-check-label small" for="act_sp_{{ p.id }}">Jadikan sebagai supplier aktif (sumber HPP utama)</label>
           </div>
         </div>
-        <div class="modal-footer">
-          <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
-          <button type="submit" class="btn btn-success btn-sm"><i class="fas fa-save me-1"></i> Simpan Harga Supplier</button>
-        </div>
-      </form>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-success btn-sm"><i class="fas fa-save me-1"></i> Simpan Harga Supplier</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
-</div>
-{% endfor %}
+
+  {% for sp in p.supplier_prices %}
+  <!-- Modal Edit Harga Supplier -->
+  <div class="modal fade" id="modal-edit-sp-{{ sp.id }}" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <form method="post" action="/inventory/katalog/supplier-price/{{ sp.id }}/edit/">
+          <div class="modal-header">
+            <div>
+              <h5 class="modal-title fw-bold mb-0">Edit Harga Supplier</h5>
+              <small class="text-muted">{{ p.name }} • {{ sp.supplier_name }}</small>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+          </div>
+          <div class="modal-body">
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Harga Beli (Rp) *</label>
+              <input type="number" step="1" min="0" name="buy_price" class="form-control form-control-sm" value="{{ sp.buy_price_rp }}" required>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Status PPN 11% (Usaha Non-PKP)</label>
+              <select name="ppn_mode" class="form-select form-select-sm">
+                <option value="non_ppn" {% if sp.ppn_mode == 'non_ppn' %}selected{% endif %}>Non-PPN / Nett (HPP = Harga Beli)</option>
+                <option value="include_ppn" {% if sp.ppn_mode == 'include_ppn' %}selected{% endif %}>Include PPN 11% (PPN melebur, HPP = Harga Beli)</option>
+                <option value="exclude_ppn" {% if sp.ppn_mode == 'exclude_ppn' %}selected{% endif %}>Exclude PPN 11% (HPP = Harga Beli + 11%)</option>
+              </select>
+            </div>
+            <div class="mb-2">
+              <label class="form-label small fw-bold">Catatan Internal (Gudang / MOQ / Termin)</label>
+              <input type="text" name="notes" class="form-control form-control-sm" value="{{ sp.notes }}" placeholder="Hanya tampil di admin">
+            </div>
+            {% if not sp.is_active %}
+            <div class="form-check mt-2">
+              <input class="form-check-input" type="checkbox" name="set_active" value="1" id="edit_act_sp_{{ sp.id }}">
+              <label class="form-check-label small" for="edit_act_sp_{{ sp.id }}">Jadikan sebagai supplier aktif (sumber HPP utama)</label>
+            </div>
+            {% endif %}
+            <div class="form-text small mt-2 text-muted">
+              <i class="fas fa-history me-1"></i>Perubahan harga otomatis dicatat di log riwayat harga supplier.
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+            <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-save me-1"></i> Simpan Perubahan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+  {% endfor %}
 {% endblock %}
 
